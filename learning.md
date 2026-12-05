@@ -582,29 +582,340 @@ for cheap re-runs earlier paid off immediately here.
 4. Why does making a pipeline idempotent (safe to re-run) matter beyond
    just "convenience" — how did it directly help recover from this bug?
 
-### Next session
-1. Wipe the dev DB (`docker-compose down -v` → `up -d` → `alembic upgrade
-   head`) — cheap, since it's local dev data.
-2. Re-run `lookup_schemes.py` to regenerate `resolved_schemes.json` with
-   the new `confirmed_scheme_code` field.
-3. Run `scripts/confirm_schemes.py` and actually confirm all 24 by hand.
-4. Re-run `ingest_nav_data.py` — now hard-gated, will refuse anything
-   unconfirmed.
+### Session 6 — Final Wrap (real data, confirmed, demoed)
+
+Finished the confirmation pass by hand: worked through all remaining
+entries applying the pattern learned across the session — **Growth
+option, Direct plan, exact category match**, skip anything IDCW/Bonus/
+Regular/Ultra/Next/500/Equal Weight/deactivated. Found one more real
+rename along the way: **Kotak Emerging Equity Fund → Kotak Midcap Fund**
+(confirmed via kotakmf.com, same ISIN throughout) — the 5th rename found
+this project, same industry-wide pattern each time.
+
+Also fixed a real bug in `lookup_schemes.py` itself: it originally
+overwrote the whole output file on every run, which would have silently
+wiped out confirmed answers if re-run to fix just one fund's search term.
+Now merges — carries forward anything already confirmed, only re-fetches
+what's still open.
+
+**Final result: 24/24 funds confirmed, 73,587 real NAV rows ingested.**
+PR #3 merged into `main`.
+
+**Built `scripts/demo_metrics.py`** — pulls every ingested fund's real NAV
+history and feeds it straight into the actual `analytics_engine` package
+(same tested CAGR/Sharpe/Drawdown code from Session 1, nothing
+reimplemented) to print a live comparison table. Caught one small real
+gap while wiring it up: `cagr_from_nav_series` exists in
+`analytics_engine.calculators.cagr` but was never re-exported at the
+package's top level (`__init__.py`) — worth adding as a small follow-up,
+since it's the more commonly useful entry point for callers who have a
+NAV series rather than a bare start/end pair.
+
+**The output passed a real sanity check**, not just "ran without
+crashing": Small Cap funds showed the highest CAGR (22-24%) *and* the
+deepest drawdowns (-34% to -48%) — exactly the risk/reward relationship
+real markets should produce. Debt Short Duration sat at the calm end
+(8% CAGR, 2-3% drawdown, Sharpe > 1.2). And the two known-wrong entries
+(HDFC "Equal Weight" instead of plain Nifty 50, ICICI "Nifty 500" instead
+of Nifty 50) stood out organically in the data itself — the ICICI one
+showed only 1.6 years of history and a negative Sharpe ratio, consistent
+with it being a newer, different fund than intended. The bug we already
+knew about confirmed itself through the data, which is a good sign the
+pipeline reflects reality rather than hiding problems.
+
+### Interview questions (final addendum)
+1. How do you sanity-check a data pipeline's output beyond "it ran
+   without errors" — what would make you trust (or distrust) the numbers?
+2. You found the same class of bug (wrong-fund matches) confirm itself
+   organically in downstream computed metrics — what does that tell you
+   about defense in depth in a data pipeline?
+3. Walk through the small cap vs. debt fund risk/reward pattern in this
+   data — why is that the expected relationship, and what would it mean
+   if you saw the opposite?
+
+### Known follow-ups (not blocking, logged so they aren't lost)
+- Fix HDFC and ICICI's Nifty 50 Index Fund entries (currently ingested as
+  Equal Weight and Nifty 500 respectively) — re-confirm and re-ingest
+  just those two.
+- Add `cagr_from_nav_series` to `analytics_engine`'s top-level exports.
+- lookup_schemes.py's file-overwrite bug is fixed, but worth double-
+  checking `confirm_schemes.py`'s incremental-save behavior wasn't
+  affected by the same class of issue.
+
+## Session 7 — API Wired to Real Data (Phase A Complete)
+
+**Date:** 2026-08-08
+
+### What we did
+Replaced all stub API responses with real database queries:
+- `/funds/search` — real `Scheme`/`AMC` query with `ilike` matching, live
+  latest-NAV lookup per result
+- `/funds/{id}/summary` — real CAGR/Sharpe/Drawdown computed live from
+  ingested NAV history, with proper 1Y/3Y/5Y trailing windows for
+  advanced mode (not just one full-history number)
+- `/compare` — same underlying computation, reused via a new shared
+  `app/services/fund_metrics.py` rather than duplicated per-endpoint
+- Fixed 3 existing tests that hardcoded fake placeholder scheme codes
+  (`101206`) — replaced with real confirmed codes from Session 6
+
+Verified live: `GET /funds/search?q=axis` returned 5 real Axis funds
+across 5 different categories with real current NAV values, straight
+from the database.
+
+### Concepts introduced this session
+
+**Trailing windows vs. full-history metrics are genuinely different
+things.** `demo_metrics.py` computes one CAGR/Sharpe/Drawdown per fund
+over its *entire* history (13+ years for most funds) — useful as an
+end-to-end pipeline proof, but not what "what's this fund's 1-year
+return" actually means. The real API's advanced summary slices the NAV
+series into proper 1Y/3Y/5Y trailing windows and computes each
+independently — the difference between a demo script and a real feature.
+
+**A dependency injection pattern for DB access (`Depends(get_db)`).**
+FastAPI's `Depends` mechanism opens a DB session per-request and
+guarantees it closes afterward (via `try/finally`) even if the request
+handler raises an exception. Without this, a bug in one request could
+leak an open DB connection that never gets cleaned up.
+
+**Flag gaps in code, don't hide them.** Several fields (expense ratio,
+AUM, benchmark comparison, sub-category) return `None` with an inline
+comment explaining exactly why ("not ingested yet") rather than a fake
+plausible-looking number. The health score is explicitly labeled a
+"deliberately simple placeholder, not a validated methodology" in its
+own docstring — anyone reading the code (including future us) knows
+immediately what's real and what's a stand-in.
+
+**A real, logged limitation: tests now depend on a live database.**
+The existing test suite hits the actual Postgres instance directly, no
+mocking or fixtures. Passes locally (DB is populated), but will **fail
+in CI** since GitHub Actions has no database at all. Correct proper fix
+(isolated test DB / fixtures) is real Phase B work, not done today —
+logged here so it isn't forgotten or discovered as a surprise later.
+
+### Interview questions to be able to answer out loud
+1. Why compute metrics over trailing windows (1Y/3Y/5Y) instead of one
+   full-history number — what does each serve that the other doesn't?
+2. Explain what `Depends(get_db)` actually does and why the
+   `try/finally` matters — what breaks without it?
+3. Why return `None` for a field you don't have data for, instead of a
+   reasonable-looking estimate? What's the cost of doing it the other way?
+4. Your test suite passes locally but would fail in CI — why, and what's
+   the actual fix (not just "add a database to CI")?
+
+### Known follow-ups (not blocking, logged so they aren't lost)
+- Fix HDFC and ICICI's Nifty 50 Index Fund entries (still wrong from
+  Session 6 — Equal Weight / Nifty 500 instead of plain Nifty 50)
+- Test suite needs isolated fixtures, not a dependency on the live dev DB
+- `analytics_engine` should re-export `cagr_from_nav_series` at its
+  top level (Session 6 finding, still open)
+- Worker (`apps/worker/app/tasks/metrics.py`) still doesn't persist
+  computed metrics into `computed_metric_snapshot` — summary/compare
+  endpoints compute live on every request, which works for a demo but
+  won't scale as a caching strategy
+
+### Addendum — caught our own bug by actually reading the response (same session)
+
+First live test of `/compare` returned `return_3y_cagr_pct`/`return_5y_cagr_pct`
+as `null` for both funds — a stub `None` left in `compare.py` that never
+got wired up, missed during the original build. Caught by reading the
+actual JSON response critically rather than just checking the request
+succeeded (status 200 isn't the same as "the response is correct" — the
+same lesson from Session 6's wrong-fund matches, applied one layer up).
+
+Fixed by reusing `trailing_window()` + `compute_metrics()` (already built
+for `funds.py`'s summary endpoint) inside `compare.py`'s `_build_slot()`.
+Also caught a second, related bug while fixing the first: `std_dev_3y`
+and `sharpe_3y` were named for a 3-year window but were being fed
+full-history values — an easy mistake since both existed as valid
+numbers, just the wrong ones for what the field name promised. Verified
+the fix with a live before/after comparison: 3Y-window Sharpe (0.41) vs.
+the full 13-year Sharpe (0.55) for the same fund — genuinely different
+numbers, confirming the fix changed the actual calculation, not just
+silenced a null.
+
+**Lesson:** a field returning a plausible-looking number is not the same
+as a field returning the *correct* number for what its name promises —
+worth checking field-by-field against what each name actually claims,
+not just "did every field get filled in."
+
+## Session 8 — Final Data Cleanup + Replanning
+
+**Date:** 2026-08-09
+
+### What we did
+Tried to fix the last 2 known-wrong funds (HDFC and ICICI's Nifty 50
+Index Fund, wrong since Session 6). This turned into real API
+archaeology, then a deliberate decision to stop.
+
+### What happened, in order
+1. Investigated expense ratio as a "quick win" — turned out AMFI's TER
+   page is a JS-driven form, not a flat file like NAVAll.txt. Genuinely
+   not a quick add; needs its own investigation session. Logged, not
+   pursued further today.
+2. For the 2 wrong funds: their real names didn't appear in Tigzig's
+   search results under any name-text variant tried. Found verified
+   ISINs from independent sources (HDFC: `INF179K01WM1`, ICICI:
+   `INF109K012M7`, each cross-confirmed via 3-4 sources).
+3. **Wrong assumption caught mid-stream:** first tried searching
+   `/mf/v1/search?q=<ISIN>` — got zero results. Tigzig's own docs
+   confirmed ISIN support exists, but only on `/mf/v1/nav`, not
+   `/search`. Search only ever matched fund-name text.
+4. Manually set `confirmed_scheme_code` to the ISINs directly (bypassing
+   search, since the ingestion script's actual NAV fetch supports ISIN
+   natively) — but mixing an ISIN into the same batch request as 5
+   numeric codes caused that request to hang indefinitely.
+5. **Fixed properly:** split ingestion so numeric codes still batch
+   together (proven, fast) but ISIN-based codes fetch individually,
+   isolated — so one identifier can't freeze the whole run.
+6. Re-ran cleanly — batch numeric funds correctly showed **"+1 row"**
+   each (not a bug: idempotency working exactly as designed, only
+   inserting the 1 new day since the last successful run). Both ISINs
+   came back "not found" — cleanly, not hanging.
+7. **Final decision: dropped both funds from the curated list.** Per
+   Tigzig's own troubleshooting docs, a clean "not found" on a verified
+   ISIN usually means it's the wrong fund *variant*, not a wrong code.
+   Chasing 2 of 24 funds further wasn't worth more time — 22 real,
+   correctly verified funds across 8 categories is a solid dataset.
+   **Phase A is now genuinely, finally complete at 22 funds.**
+
+### Concepts introduced this session
+
+**Not every API "supports X" claim applies to every endpoint of that
+API.** Tigzig's docs said "ISIN codes are fully supported" — true, but
+only for `/nav`, not `/search`. A capability described for an API
+doesn't automatically transfer to every endpoint in it; check which
+specific endpoint the claim is about.
+
+**Isolating unusual inputs prevents one edge case from breaking
+everything else.** Mixing a rarely-used identifier format (ISIN) into a
+batch request that otherwise only ever saw numeric codes was the kind of
+untested combination that's easy to introduce without noticing. The fix
+wasn't "add a longer timeout" — it was structural: never let an
+unusual case share a request with the proven common case.
+
+**Knowing when to stop is a real engineering skill, not a failure.**
+Two funds out of 24 (8%) consumed a disproportionate amount of time.
+Recognizing that and cutting losses — rather than continuing to
+"just try one more thing" — is itself something worth being able to
+talk about: scoping decisions aren't just made at the start of a
+project, they get made continuously.
+
+### Interview questions to be able to answer out loud
+1. You found conflicting information about whether an API feature was
+   supported — how did you resolve it, and what did you learn about
+   trusting documentation at face value?
+2. Describe a time you decided to stop debugging something and move on
+   — what made you decide that, and how did you make sure it wasn't
+   forgotten?
+3. Why does isolating an unusual input from a batch of normal inputs
+   improve reliability, even if it makes the code slightly more complex?
+
+### Replanning — frontend and multi-user prioritized next
+
+Full vision is roughly a third complete. Re-sequenced from the original
+A→B→C→D order to match what's actually wanted next: real frontend and
+real multi-user accounts, ahead of full-universe ingestion or the
+recommendation engine — those need a working, demoable product to plug
+into first.
+
+## Session 9 — Frontend Wired to Real Data (Phase F Complete)
+
+**Date:** 2026-08-15
+
+### What we did
+Discovered Home/Explore/Profile screens were already genuinely wired to
+the real API from earlier work — the real gaps were a missing Fund
+Detail screen and a placeholder Compare screen. Built both:
+- Added real TypeScript interfaces (`BeginnerSummary`, `AdvancedSummary`,
+  `CompareResponse`, etc.) matching the API's Pydantic schemas exactly —
+  replaced `unknown` types that gave zero safety
+- Built `FundDetailScreen.tsx` — real health score, verdict, and metrics,
+  rendering differently for beginner vs. advanced mode
+- Rebuilt `CompareScreen.tsx` — real fund search, add/remove selection,
+  calls the actual `/compare` endpoint
+- Restructured navigation so Explore is a stack (list → detail) instead
+  of a flat tab, so tapping a search result actually goes somewhere
+- Fixed 2 real bugs caught while building: `compare.py`'s `std_dev_3y`/
+  `sharpe_3y` fields were fed full-history values instead of the 3-year
+  window their names promised; a stray `unknown` type masked a missing
+  field mapping
+
+### The debugging trail (all real environment issues, not code bugs)
+1. `EMFILE: too many open files` — macOS's file watcher limit hit by
+   Metro; fixed with Watchman (the standard tool for this)
+2. Favicon/icon crash — `app.json` referenced image files that were
+   never created; generated placeholders
+3. VSCode showing "cannot find module 'react'" everywhere — turned out
+   to be a stray duplicate `src/` folder sitting at the repo root
+   (outside `apps/mobile`), confusing the TypeScript checker; deleted
+4. `500 Internal Server Error` on `/funds/search?q=hdfc` — traced via
+   the actual server traceback (not guessed) to Postgres not running —
+   same root cause as an earlier session, now a recognized pattern
+
+**The pattern worth naming:** every one of these looked alarming on
+first read (stack traces, red errors, "fetches none of the schemes") but
+each had a boring, specific cause once actually investigated — wrong
+directory, missing file, stale duplicate, service not running. None
+were bugs in the code we wrote this session.
+
+### Verified live
+Screenshot evidence: Explore search for "hdfc" returned all 4 real HDFC
+funds with real NAV values. Compare screen showed HDFC Nifty50 Equal
+Weight vs. Axis ELSS Tax Saver side by side — genuinely different
+1Y/3Y/5Y returns, Sharpe ratios (0.62 vs 0.49), drawdowns (-18% vs
+-33.5%), and health scores (43 vs 48) for each fund. **First time the
+actual app UI — not curl, not a demo script — showed real computed data
+end to end.**
+
+### Concepts introduced this session
+
+**A 500 error's real cause lives in the server terminal, not the browser.**
+The browser only ever shows a generic "Internal Server Error" — the
+actual Python traceback with the real exception type and line number is
+printed wherever `uvicorn` is running. Always go there first instead of
+guessing from the client side.
+
+**Isolating suspects one at a time beats guessing at everything.**
+Rather than assuming the frontend broke, we tested the backend URL
+directly in a browser first — separating "is this a data/backend
+problem" from "is this a frontend problem" before touching any code.
+
+**A duplicate/stray file can shadow the real one for tooling.**
+VSCode's TypeScript checker was reading a leftover copy of files outside
+the actual project folder, producing errors that had nothing to do with
+the real, working code sitting in the right place.
+
+### Interview questions to be able to answer out loud
+1. A browser shows "Internal Server Error" with no detail — where do you
+   actually look, and why does the browser not show you more?
+2. Walk through how you isolated whether a bug was in the frontend or
+   backend, rather than guessing at both simultaneously.
+3. Why might a code editor show import errors for a project that
+   actually type-checks and runs fine from the terminal?
 
 ## Roadmap (living — update as phases complete)
 
-- [ ] **Phase A — Core NAV pipeline:** ingest real NAV data for the 24
-      curated funds, wire worker to compute real metrics and save them,
-      make API read from DB *(in progress)*
-- [ ] **Phase B — Make it correct:** handle short-history funds, missing
-      trading days, fund renames/mergers; add integration tests
-- [ ] **Phase C — Real user accounts:** users table, auth, watchlist/
-      portfolio actually tied to logged-in users
+- [x] **Phase A — Core NAV pipeline:** 22 real, verified funds ingested
+      across 8 categories, API reads from DB, real metrics computed live
+      via analytics_engine — **complete as of Session 8**
+- [x] **Phase F — Frontend build-out:** Explore search, Fund Detail, and
+      Compare all verified live against real data — **complete as of
+      Session 9**
+- [ ] **Phase C — Multi-user + auth** *(prioritized next)*: `app_user`
+      table already exists — needs real login/session handling,
+      watchlist/portfolio actually tied to logged-in users
+- [ ] **Phase B — Make it correct:** isolated test fixtures (not a live
+      DB dependency), handle short-history funds, missing trading days,
+      persist worker-computed metrics into computed_metric_snapshot
+      instead of computing live every request
 - [ ] **Phase D — Full India MF universe ingestion:** expand beyond the
-      curated 24 to the full ~8,600 active schemes
-- [ ] **Phase E — Recommendation + comparison engine**
-- [ ] **Phase F — Frontend design system + real UI build-out**
+      curated 22 to the full ~8,600 active schemes
+- [ ] **Phase E — Recommendation + comparison engine** — good candidate
+      for Gaurav to lead the product-thinking side of
 - [ ] **Phase G — Deployment**
 - [ ] **Backlog — Holdings/composition data + overlap detector:**
-      deliberately deprioritized (see Session 5) — revisit once the core
-      product is solid
+      deliberately deprioritized (see Session 5); Tigzig's "Composition"
+      tool (found Session 8) is a likely real data source when revisited
+- [ ] **Backlog — Expense ratio data:** AMFI's TER page is a JS form, not
+      a flat file — needs its own investigation session (Session 8)
