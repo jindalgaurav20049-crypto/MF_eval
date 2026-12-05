@@ -1,0 +1,122 @@
+# Shared contracts (Phase 0)
+
+These contracts are the agreement between the API, the personalization layer and the mobile app.
+Code lives in `apps/api/app/models/contracts.py` (Pydantic) and
+`apps/mobile/src/types/contracts.ts` (TypeScript). Change the doc and both files together.
+
+## 1. `scheme_id`
+
+- The canonical fund identifier is the **AMFI scheme code**, as a string of digits (4 to 8), for example `"118778"`.
+- It maps to the `amfi_scheme_code` column. The integer primary key `Scheme.id` is never exposed.
+- An ISIN is not a `scheme_id`.
+- Bad format returns `400 invalid_scheme_id`. A well-formed code that does not exist returns `404 scheme_not_found`.
+
+## 2. Normalized fund model
+
+The canonical fund shape is `FundSearchResult` in `apps/api/app/models/schemas.py`:
+`scheme_id`, `scheme_name`, `amc_name`, `category`, `sub_category`, `plan` (`Direct` or `Regular`),
+`option` (`Growth` or `IDCW`), `nav`, `aum_cr`.
+Every endpoint that describes a fund reuses these field names.
+
+## 3. API response conventions
+
+- JSON keys are `snake_case`. Enum values are lowercase `snake_case`, except period labels (`1Y`, `3Y`, `5Y`, `ALL`), which the API already uses.
+- Success responses return the resource directly, with no envelope. Lists use `{ "total": n, "results": [...] }`.
+- Fields ending in `_pct` hold a percent number: `12.3` means 12.3%, not `0.123`. Ratios such as Sharpe are unitless. `_cr` means crores of rupees. NAV is in rupees.
+- **Missing data is `null`, never `0`.** An unavailable metric is shown as unavailable, not as a fake number.
+
+## 4. Error model
+
+Every error response has this body:
+
+```json
+{ "error": { "code": "scheme_not_found", "message": "We could not find that fund.", "details": null } }
+```
+
+| code | HTTP | when |
+|---|---|---|
+| `validation_error` | 422 | request fails general validation |
+| `invalid_scheme_id` | 400 | `scheme_id` is not a valid AMFI code format |
+| `scheme_not_found` | 404 | valid format, no such fund |
+| `invalid_mode` | 422 | `mode` is not `beginner` or `advanced` |
+| `invalid_period` | 422 | period or date range is not supported |
+| `insufficient_history` | 422 | the whole request cannot be answered (for example, no common period in a comparison) |
+| `data_unavailable` | 503 | data is missing or stale and cannot be served |
+| `internal_error` | 500 | unexpected failure |
+
+`message` is safe to show to a user: no stack traces, SQL or internal names.
+A single metric without enough history is not an error. Return the fund with that metric as `null`.
+
+## 5. Dates and periods
+
+- NAV dates are calendar dates, `YYYY-MM-DD`, with no timezone, as published.
+- Timestamps are ISO 8601 in UTC, for example `2026-12-04T09:20:45Z`.
+- Periods are `1Y`, `3Y`, `5Y` and `ALL`. Trailing windows **end at the fund's latest NAV date**, not at today's date.
+- Comparisons use the **common period**: the date range where all selected funds have data. Every fund is computed on that same window.
+
+## 6. Beginner and Advanced mode
+
+- `mode` is `beginner` or `advanced`, default `beginner`.
+- Both modes use the **same underlying numbers**. Advanced shows more fields and more detail. Switching modes never changes a value.
+- The Knowledge answer sets the starting mode and explanation depth. It is not a permanent label, and the user can switch any time.
+
+| Knowledge | starting mode | explanation depth |
+|---|---|---|
+| `new` | beginner | simple |
+| `comfortable` | beginner | standard |
+| `detailed` | advanced | detailed |
+
+(Proposed. See open decisions below.)
+
+## 7. UserContext
+
+What the user told us in onboarding. In v1 it is stored on the device.
+
+```json
+{
+  "schema_version": 1,
+  "goal": "wealth_growth",
+  "horizon": "10y_plus",
+  "investment_style": "monthly_sip",
+  "amount_band": "10k_25k",
+  "knowledge": "new",
+  "priorities": ["growth", "lower_volatility"]
+}
+```
+
+- `goal`: `wealth_growth`, `buy_home`, `education`, `retirement`, `safety`, `regular_income`, `tax_planning`, `not_sure`
+- `horizon`: `lt_1y`, `1_3y`, `3_5y`, `5_10y`, `10y_plus`
+- `investment_style`: `monthly_sip`, `one_time`, `both`, `occasionally`, `just_exploring`
+- `amount_band` (optional): `lt_5k`, `5k_10k`, `10k_25k`, `25k_50k`, `50k_plus`, `prefer_not_to_say`
+- `knowledge`: `new`, `comfortable`, `detailed`
+- `priorities`: 0 to 3 of `growth`, `lower_volatility`, `protecting_capital`, `low_cost`, `income`, `tax_efficiency`, `diversification`. No duplicates.
+- "Just explore" means **no UserContext** (null), not an empty one.
+- `schema_version` lets us migrate saved data if the shape changes.
+
+## 8. PresentationProfile
+
+Controls what the UI shows and in what order. It never changes a financial value.
+
+```json
+{
+  "mode": "beginner",
+  "priority_metrics": ["goal_fit", "downside", "long_term_return", "consistency", "cost"],
+  "explanation_depth": "simple",
+  "default_chart": "growth_of_10000",
+  "show_advanced_toggle": true
+}
+```
+
+- `explanation_depth`: `simple`, `standard`, `detailed`
+- `priority_metrics`: ordered list of `goal_fit`, `downside`, `long_term_return`, `consistency`, `cost`
+- `default_chart`: `growth_of_10000`, `drawdown`, `rolling_returns`
+- Users without a UserContext get the default profile (the JSON above).
+- The frontend must not invent the methodology behind the ordering. It only renders the profile it is given.
+
+## Open decisions to confirm with Gaurav
+
+1. Knowledge to mode mapping in section 6. In particular, `comfortable` starts in beginner with standard depth.
+2. Where the profile is generated. Proposal: a stateless backend endpoint that takes a UserContext and returns a PresentationProfile. This keeps the rules in one place and matches "the frontend must not invent methodology".
+3. The final priority list in section 7.
+4. The `_pct` percent convention and the period labels in sections 3 and 5.
+5. What counts as a "supported fund" (proposal: Direct plan, Growth option, active schemes).
