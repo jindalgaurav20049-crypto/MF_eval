@@ -7,9 +7,9 @@ analytics_engine package (same code from Session 1 / demo_metrics.py),
 nothing reimplemented here.
 
 Deliberately independent of PR #2 (copilot/implement-phase-2-application)
-per the decision in learning.md Session 4 — e.g. no Sortino ratio here,
-since analytics_engine doesn't have one; better to return None honestly
-than to bolt on unreviewed math to look more complete.
+per the decision in learning.md Session 4 — e.g. no unreviewed math is bolted on here: every metric comes from
+analytics_engine, and anything it cannot compute is returned as None
+rather than guessed.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from analytics_engine import max_drawdown, sharpe_ratio
+from analytics_engine import annualized_volatility, max_drawdown, sharpe_ratio
 from analytics_engine.calculators.cagr import cagr_from_nav_series
 from sqlalchemy.orm import Session
 
@@ -79,11 +79,8 @@ def compute_metrics(series: list[NavPoint]) -> ComputedMetrics:
     fund_sharpe = sharpe_ratio(returns, periods_per_year=252)
     fund_dd = max_drawdown(navs)
 
-    std_dev_annualized = None
-    if len(returns) >= 2:
-        mean = sum(returns) / len(returns)
-        variance = sum((r - mean) ** 2 for r in returns) / (len(returns) - 1)
-        std_dev_annualized = (variance ** 0.5) * (252 ** 0.5) * 100
+    volatility = annualized_volatility(returns, periods_per_year=252)
+    std_dev_annualized = volatility * 100 if volatility is not None else None
 
     return ComputedMetrics(
         years_covered=years,
