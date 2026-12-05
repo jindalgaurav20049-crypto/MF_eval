@@ -25,16 +25,16 @@ fundlens/
 │   └── analytics-engine/    # Python metric computation library
 ├── docker-compose.yml
 ├── README.md                # Master roadmap + project tracker
-└── FRONTEND_README.md       # Detailed frontend / UX specification
+└── FrontEnd_README.md       # Detailed frontend / UX specification
 ```
 
 ---
 
 # Prerequisites
 
-- Python 3.11+
+- Python 3.11 or 3.12 (not 3.13: the pinned pydantic-core and psycopg2-binary versions have no 3.13 wheels)
 - Node.js 18+
-- pnpm 8+
+- npm 9+ (ships with Node.js)
 - Docker & Docker Compose
 
 ---
@@ -44,7 +44,7 @@ fundlens/
 ## 1. Install
 
 ```bash
-pnpm install
+cd apps/mobile && npm install && cd ../..
 
 cd apps/api
 python -m venv .venv
@@ -105,9 +105,11 @@ celery -A app.celery_app worker --loglevel=info
 
 ```bash
 cd apps/mobile
-pnpm install
-pnpm start
+npm install
+npm run web
 ```
+
+`npm run web` opens the app in a browser, the primary target for v1. Use `npm start` for the Expo menu (phone or simulator).
 
 ---
 
@@ -228,7 +230,7 @@ This is the **single project-level progress tracker**.
 
 `README.md` controls project sequencing and overall status.
 
-`FRONTEND_README.md` contains the detailed frontend and UX build specification.
+`FrontEnd_README.md` contains the detailed frontend and UX build specification.
 
 Do not create another master tracker.
 
@@ -670,11 +672,11 @@ Update this board whenever a phase materially changes.
 [x] Complete
 [!] Blocked
 
-PHASE 0   Foundation                  [ ]
-PHASE 1   Data Ingestion              [ ]
-PHASE 2   Analytics Engine            [ ]
-PHASE 3   Core API                    [ ]
-PHASE 4   Search & Discovery          [ ]
+PHASE 0   Foundation                  [~]
+PHASE 1   Data Ingestion              [~]
+PHASE 2   Analytics Engine            [~]
+PHASE 3   Core API                    [~]
+PHASE 4   Search & Discovery          [~]
 PHASE 5   Personalization             [ ]
 PHASE 6   Beginner Experience         [ ]
 PHASE 7   Advanced Experience         [ ]
@@ -688,18 +690,19 @@ PHASE 11  Production Hardening        [ ]
 
 ```text
 Current phase: PHASE 0
-Overall status: [ ] / [~] / [x] / [!]
+Overall status: [~]
 
 Last meaningful milestone:
--
+- Real NAV data (22 verified funds, 73,587 rows) flows through the API into the
+  Search, Fund Detail and Compare screens.
 
 Current blockers:
--
+- None.
 
 Next concrete tasks:
--
--
--
+- Define shared contracts (UserContext, PresentationProfile, API error model).
+- Add Sortino, rolling returns, drawdown recovery to the analytics engine.
+- Scheme master ingestion and daily refresh.
 ```
 
 ---
@@ -710,7 +713,7 @@ Next concrete tasks:
 1. Read the phase in README.md
         |
         v
-2. Read FRONTEND_README.md if it is frontend work
+2. Read FrontEnd_README.md if it is frontend work
         |
         v
 3. Pick one concrete unchecked task
@@ -763,7 +766,7 @@ A feature is complete only when applicable:
 
 # Frontend Specification
 
-See [`FRONTEND_README.md`](FRONTEND_README.md) for:
+See [`FrontEnd_README.md`](FrontEnd_README.md) for:
 
 - User onboarding.
 - Beginner visual system.
@@ -779,7 +782,7 @@ See [`FRONTEND_README.md`](FRONTEND_README.md) for:
 
 `README.md` is the **master project roadmap**.
 
-`FRONTEND_README.md` is the **detailed frontend execution document**.
+`FrontEnd_README.md` is the **detailed frontend execution document**.
 
 Do not create a third document for project progress.
 
