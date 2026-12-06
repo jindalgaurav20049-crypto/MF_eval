@@ -54,7 +54,23 @@ Sortino            = (mean(return) - target) / downside_deviation * sqrt(periods
 
 The mean divides by the total number of returns, not only the bad periods. `None` if no return fell below the target.
 
+## Rolling returns
+
+For every NAV date, the return over a window that ends on that date. A window of `years` starts `int(years * 365.25)` days earlier. The start NAV is the last one on or before that day, so weekends and holidays are fine.
+
+- The return is annualized with the real number of days between the two NAV dates: `(end_nav / start_nav) ^ (365.25 / days) - 1`. For a one-year window this is the plain one-year return.
+- A window is skipped when the nearest earlier NAV is more than 7 days before the intended start, because the data there is missing.
+- Summary: the number of windows, the worst, the best, the median, and the fraction of windows with a return above 0. This is what the app uses to show consistency.
+- If the history is shorter than the window, there are no windows and the result is empty.
+
+## Benchmark-relative return
+
+Compares a fund with a benchmark **on their common period only**: the dates present in both series, from the first shared date to the last.
+Both CAGRs run over the same days, and `excess_return = fund_cagr - benchmark_cagr`, in decimal (0.02 means 2 percentage points a year).
+If the common period is shorter than 360 days, the result is `None`.
+
 ## Known limitations
 
 - Sharpe still uses a fixed minimum of 12 returns. For daily data that is far too small. Moving it to the shared minimum above is a small follow-up.
 - Metrics are historical observations, not predictions.
+- Benchmark proxy: until index data is ingested, a Nifty 50 index fund (UTI Nifty 50 Index Fund, Direct Growth, scheme 120716) can stand in. An index fund trails its index by its costs and tracking error, so label it as a proxy wherever it is shown. It suits large cap, flexi cap, ELSS and balanced funds. Mid and small cap funds need their own proxies.
