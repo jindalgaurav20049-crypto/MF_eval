@@ -22,6 +22,9 @@ SchemeId = Annotated[str, StringConstraints(pattern=r"^\d{4,8}$")]
 
 # ── Periods ───────────────────────────────────────────────────────────────────
 class Period(str, Enum):
+    ONE_MONTH = "1M"
+    THREE_MONTHS = "3M"
+    SIX_MONTHS = "6M"
     ONE_YEAR = "1Y"
     THREE_YEARS = "3Y"
     FIVE_YEARS = "5Y"

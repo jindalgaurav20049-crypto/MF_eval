@@ -5,7 +5,7 @@ export type SchemeId = string; // AMFI scheme code, digits only, e.g. "118778"
 
 export type AnalysisMode = "beginner" | "advanced";
 
-export type Period = "1Y" | "3Y" | "5Y" | "ALL";
+export type Period = "1M" | "3M" | "6M" | "1Y" | "3Y" | "5Y" | "ALL";
 
 // ── UserContext (onboarding answers, stored on the device in v1) ─────────────
 export type Goal =
