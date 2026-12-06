@@ -11,3 +11,15 @@ def default_min_observations(periods_per_year: int) -> int:
     "not enough data", instead of a number built from a handful of points.
     """
     return max(12, periods_per_year // 2)
+
+
+def validate_dated_series(dates: list, navs: list[float]) -> None:
+    """Check that dates and NAVs line up, dates strictly increase and NAVs are positive."""
+    if len(dates) != len(navs):
+        raise ValueError(
+            f"dates and navs must have the same length, got {len(dates)} and {len(navs)}"
+        )
+    if any(v <= 0 for v in navs):
+        raise ValueError("All NAV values must be positive")
+    if any(later <= earlier for earlier, later in zip(dates, dates[1:])):
+        raise ValueError("dates must be strictly increasing (oldest first, no duplicates)")
