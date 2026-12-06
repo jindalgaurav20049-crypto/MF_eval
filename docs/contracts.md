@@ -51,7 +51,8 @@ A single metric without enough history is not an error. Return the fund with tha
 
 - NAV dates are calendar dates, `YYYY-MM-DD`, with no timezone, as published.
 - Timestamps are ISO 8601 in UTC, for example `2026-12-04T09:20:45Z`.
-- Periods are `1Y`, `3Y`, `5Y` and `ALL`. Trailing windows **end at the fund's latest NAV date**, not at today's date.
+- Periods are `1M`, `3M`, `6M`, `1Y`, `3Y`, `5Y` and `ALL`. Trailing windows **end at the fund's latest NAV date**, not at today's date.
+- Periods shorter than one year report only `absolute_return_pct` (the plain gain over the period). They never report an annualized figure, because annualizing a short period exaggerates it.
 - Comparisons use the **common period**: the date range where all selected funds have data. Every fund is computed on that same window.
 
 ## 6. Beginner and Advanced mode
@@ -113,10 +114,31 @@ Controls what the UI shows and in what order. It never changes a financial value
 - Users without a UserContext get the default profile (the JSON above).
 - The frontend must not invent the methodology behind the ordering. It only renders the profile it is given.
 
-## Open decisions to confirm with Gaurav
+## 9. Supported funds in v1
 
-1. Knowledge to mode mapping in section 6. In particular, `comfortable` starts in beginner with standard depth.
-2. Where the profile is generated. Proposal: a stateless backend endpoint that takes a UserContext and returns a PresentationProfile. This keeps the rules in one place and matches "the frontend must not invent methodology".
-3. The final priority list in section 7.
-4. The `_pct` percent convention and the period labels in sections 3 and 5.
-5. What counts as a "supported fund" (proposal: Direct plan, Growth option, active schemes).
+- **Direct and Regular plans**, **Growth option**, **active schemes**.
+- IDCW (dividend) options are excluded.
+- A Direct plan and a Regular plan of the same fund are two separate schemes with two `scheme_id` values. The app can group them later.
+
+## 10. Recommendations follow the fund category
+
+Recommendations are matched to a fund's **category and sub-category** first. The user's goal, horizon and priorities decide which categories are eligible, and funds are ranked **inside** a category.
+We never rank a small cap fund against a debt fund on one scale.
+
+## 11. Benchmarks
+
+Each category has a standard Tier 1 benchmark. The mapping is in `docs/benchmarks.md`.
+
+## Decisions confirmed by Gaurav (Dec 5, 2026)
+
+1. Knowledge sets the starting mode: confirmed (section 6).
+2. The backend generates the PresentationProfile: confirmed (section 8).
+3. Priorities list: confirmed. Recommendations should align with the fund's category and sub-category (section 10).
+4. Percent numbers are in %. Periods confirmed, and short periods were added: `1M`, `3M`, `6M` (section 5).
+5. Regular plans are needed. IDCW can be excluded (section 9).
+6. Each category has a standard Tier 1 benchmark, including mid and small cap (section 11).
+
+## Still open
+
+- Where we get benchmark index values (TRI history). See `docs/benchmarks.md`.
+- Whether "monthly" meant the `1M`, `3M`, `6M` periods we added, or something else, such as monthly return charts.

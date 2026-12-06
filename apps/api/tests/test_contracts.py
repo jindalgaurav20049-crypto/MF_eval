@@ -131,4 +131,4 @@ def test_error_response_shape():
 
 
 def test_periods_match_existing_api_labels():
-    assert [p.value for p in Period] == ["1Y", "3Y", "5Y", "ALL"]
+    assert [p.value for p in Period] == ["1M", "3M", "6M", "1Y", "3Y", "5Y", "ALL"]
