@@ -624,5 +624,59 @@
       }
     ],
     "confirmed_scheme_code": "120716"
+  },
+  {
+    "category": "Index Fund",
+    "amc": "Kotak Mahindra Mutual Fund",
+    "search_term": "Kotak Nifty Midcap 150 Index Fund Direct Growth",
+    "candidates": [
+      {
+        "scheme_code": 153401,
+        "scheme_name": "KOTAK NIFTY MIDCAP 150 INDEX FUND-DIRECT PLAN-GROWTH",
+        "isin": "INF174KA1VQ4",
+        "isin2": null,
+        "category_sub": "Index Funds",
+        "is_active": true,
+        "relevance": 13,
+        "match_score": 0.7
+      }
+    ],
+    "confirmed_scheme_code": "153401"
+  },
+  {
+    "category": "Index Fund",
+    "amc": "Nippon India Mutual Fund",
+    "search_term": "Nippon India Nifty Smallcap 250 Index Fund Direct Growth",
+    "candidates": [
+      {
+        "scheme_code": 148519,
+        "scheme_name": "Nippon India Nifty Smallcap 250 Index Fund - Direct Plan - Growth Option",
+        "isin": "INF204KB15W0",
+        "isin2": null,
+        "category_sub": "Index Funds",
+        "is_active": true,
+        "relevance": 13,
+        "match_score": 0.7
+      }
+    ],
+    "confirmed_scheme_code": "148519"
+  },
+  {
+    "category": "Index Fund",
+    "amc": "Mirae Asset Mutual Fund",
+    "search_term": "Mirae Asset Nifty LargeMidcap 250 Index Fund Direct Growth",
+    "candidates": [
+      {
+        "scheme_code": 152976,
+        "scheme_name": "Mirae Asset Nifty LargeMidcap 250 Index Fund - Direct Plan - Growth",
+        "isin": "INF769K01MJ6",
+        "isin2": null,
+        "category_sub": "Index Funds",
+        "is_active": true,
+        "relevance": 13,
+        "match_score": 0.7
+      }
+    ],
+    "confirmed_scheme_code": "152976"
   }
 ]

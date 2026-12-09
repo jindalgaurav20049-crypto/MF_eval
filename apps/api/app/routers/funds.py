@@ -1,45 +1,48 @@
 """
-Fund endpoints — real implementation, reading from the database.
+Fund endpoints, reading from the database.
 
-Replaces the original stub (3 hardcoded funds) with real queries against
-data ingested by scripts/ingest_nav_data.py. See learning.md for the full
-story of how that data got there — Tigzig, fuzzy-match bugs caught and
-fixed, 73k+ real NAV rows.
-
-Known gaps, flagged rather than hidden (see inline comments at each spot):
-  - sub_category, option, aum_cr, expense_ratio_pct: not part of what we
-    ingest yet — defaulted/None rather than faked.
-  - "did it beat the index" / beta / capture ratios: need real benchmark
-    (Nifty/Sensex) NAV history, which we don't have ingested — always None
-    for now.
-  - fund_health_score: uses a DELIBERATELY simple placeholder formula
-    (see app/services/fund_metrics.py) — not a validated methodology.
+Known gaps, flagged rather than hidden:
+  - sub_category, option, aum_cr, expense_ratio_pct: not ingested yet, so they are
+    defaulted or None rather than faked.
+  - Benchmarks: no index values are ingested, so an index fund stands in as a labelled
+    PROXY (see app/services/benchmarks.py and docs/benchmarks.md). Beta and capture
+    ratios still need real benchmark history and stay None.
+  - fund_health_score: a DELIBERATELY simple placeholder formula (see
+    app/services/fund_metrics.py), not a validated methodology.
+  - A period the fund has not lived through (for example 5Y for a 2 year old fund)
+    is None, never a shorter period under the wrong label.
 """
 
 from __future__ import annotations
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.db.base import get_db
 from app.db.models import AMC, NAVHistoryDaily, Scheme
+from app.errors import ApiError
+from app.models.contracts import SCHEME_ID_PATTERN, ErrorCode
 from app.models.schemas import (
     AdvancedSummary,
     AnalysisMode,
     BeginnerSummary,
+    DrawdownDetails,
     FundHealthScore,
     FundSearchResponse,
     FundSearchResult,
     ReturnMetrics,
     RiskMetrics,
 )
+from app.services.benchmarks import excess_vs_benchmark, load_benchmark
 from app.services.fund_metrics import (
+    PERIOD_YEARS,
     compute_metrics,
     load_nav_series,
+    period_metrics,
+    period_series,
     simple_health_score,
-    trailing_window,
 )
 
 router = APIRouter(prefix="/funds", tags=["funds"])
@@ -107,7 +110,7 @@ async def search_funds(
 
 @router.get("/{scheme_id}/summary")
 async def get_fund_summary(
-    scheme_id: str,
+    scheme_id: str = Path(..., pattern=SCHEME_ID_PATTERN, description="AMFI scheme code"),
     mode: AnalysisMode = Query(AnalysisMode.BEGINNER, description="Analysis mode: beginner | advanced"),
     db: Session = Depends(get_db),
 ) -> BeginnerSummary | AdvancedSummary:
@@ -115,16 +118,18 @@ async def get_fund_summary(
     Return fund summary computed live from real NAV data.
 
     - **beginner**: plain-language labels, core metrics, verdict chip
-    - **advanced**: full metric matrix across 1Y/3Y/5Y windows
+    - **advanced**: returns for 1M to ALL, risk metrics, drawdown details, benchmark
     """
     logger.info("fund_summary_requested", scheme_id=scheme_id, mode=mode)
 
-    # scheme_id in the API is the AMFI code (a string), not the internal
-    # integer PK — see learning.md Session 1 for why (AMFI codes are more
-    # meaningful externally than an autoincrement ID).
+    # scheme_id in the API is the AMFI code (a string), not the internal integer PK.
     scheme = db.query(Scheme).filter_by(amfi_scheme_code=scheme_id).one_or_none()
     if scheme is None:
-        raise HTTPException(status_code=404, detail=f"Scheme '{scheme_id}' not found")
+        raise ApiError(
+            ErrorCode.SCHEME_NOT_FOUND,
+            "We could not find that fund.",
+            {"scheme_id": scheme_id},
+        )
 
     series = load_nav_series(db, scheme.id)
     full = compute_metrics(series)
@@ -142,17 +147,22 @@ async def get_fund_summary(
         cost_efficiency=None,
         confidence=confidence,
     )
+    benchmark = load_benchmark(db, scheme.sebi_category)
 
     if mode == AnalysisMode.BEGINNER:
-        window_3y = trailing_window(series, 3)
-        metrics_3y = compute_metrics(window_3y)
+        metrics_3y = period_metrics(series, "3Y")
+        window_3y = period_series(series, "3Y")
+        beat_index: bool | None = None
+        if benchmark and window_3y:
+            relative = excess_vs_benchmark(window_3y, benchmark[1])
+            beat_index = relative.beat_benchmark if relative else None
         return BeginnerSummary(
             scheme_id=scheme_id,
             scheme_name=scheme.scheme_name,
             mode=AnalysisMode.BEGINNER,
             fund_health_score=health,
-            yearly_growth_rate_3y=metrics_3y.cagr_pct,
-            did_it_beat_index_3y=None,  # needs benchmark data — not ingested yet
+            yearly_growth_rate_3y=metrics_3y.cagr_pct if metrics_3y else None,
+            did_it_beat_index_3y=beat_index,
             risk_level=_risk_level_label(full.std_dev_annualized_pct),
             expense_ratio_pct=None,  # not ingested yet
             fund_age_years=full.years_covered,
@@ -162,20 +172,37 @@ async def get_fund_summary(
             else "Limited history available — review carefully before investing",
         )
 
-    # Advanced mode — 1Y/3Y/5Y windows
+    # Advanced mode: every period the fund has lived through
     return_metrics = []
-    for label, yrs in (("1Y", 1), ("3Y", 3), ("5Y", 5)):
-        window = trailing_window(series, yrs)
-        m = compute_metrics(window)
+    for label in PERIOD_YEARS:
+        window = period_series(series, label)
+        metrics = period_metrics(series, label)
+        vs_benchmark = None
+        if benchmark and window:
+            relative = excess_vs_benchmark(window, benchmark[1])
+            vs_benchmark = relative.excess_return * 100 if relative else None
         return_metrics.append(
             ReturnMetrics(
                 period=label,
-                absolute_return_pct=None,
-                cagr_pct=m.cagr_pct,
-                vs_benchmark_pct=None,  # needs benchmark data
+                absolute_return_pct=metrics.absolute_return_pct if metrics else None,
+                cagr_pct=metrics.cagr_pct if metrics else None,
+                vs_benchmark_pct=vs_benchmark,
                 vs_category_avg_pct=None,  # needs category-average computation
                 category_percentile=None,  # needs all-funds-in-category ranking
             )
+        )
+
+    drawdown = None
+    if full.drawdown is not None:
+        d = full.drawdown
+        drawdown = DrawdownDetails(
+            peak_date=d.peak_date.isoformat() if d.peak_date else None,
+            trough_date=d.trough_date.isoformat() if d.trough_date else None,
+            recovery_date=d.recovery_date.isoformat() if d.recovery_date else None,
+            recovered=d.recovered,
+            fall_days=d.fall_days,
+            recovery_days=d.recovery_days,
+            current_drawdown_pct=d.current_drawdown_pct,
         )
 
     return AdvancedSummary(
@@ -186,19 +213,22 @@ async def get_fund_summary(
         return_metrics=return_metrics,
         risk_metrics=RiskMetrics(
             std_dev_annualized=full.std_dev_annualized_pct,
-            beta=None,  # needs benchmark data
+            beta=None,  # needs real benchmark history
             max_drawdown_pct=full.max_drawdown_pct,
-            downside_capture_ratio=None,  # needs benchmark data
-            upside_capture_ratio=None,  # needs benchmark data
+            downside_capture_ratio=None,  # needs real benchmark history
+            upside_capture_ratio=None,  # needs real benchmark history
             sharpe_ratio=full.sharpe_ratio,
-            sortino_ratio=None,  # analytics_engine has no Sortino implementation yet
+            sortino_ratio=full.sortino_ratio,
+            drawdown=drawdown,
         ),
         expense_ratio_pct=None,
         aum_cr=None,
         fund_age_years=full.years_covered,
         fund_manager=None,  # not ingested
         manager_tenure_years=None,  # not ingested
-        benchmark=None,  # not wired up
+        benchmark=benchmark[0].label if benchmark else None,
+        benchmark_is_proxy=True if benchmark else None,
+        benchmark_note=benchmark[0].note if benchmark else None,
         sebi_category=scheme.sebi_category,
     )
 

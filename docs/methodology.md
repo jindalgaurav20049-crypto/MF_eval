@@ -40,7 +40,7 @@ The sample standard deviation divides by `n - 1`. Constant returns give 0, which
 ## Sharpe ratio
 
 `(mean(return - rf_per_period) / std(return - rf_per_period)) * sqrt(periods_per_year)`, where
-`rf_per_period = (1 + rf_annual) ^ (1 / periods_per_year) - 1`. `None` if the standard deviation is 0.
+`rf_per_period = (1 + rf_annual) ^ (1 / periods_per_year) - 1`. `None` if the standard deviation is 0, or if there are fewer returns than the shared minimum above.
 
 ## Sortino ratio
 
@@ -69,8 +69,14 @@ Compares a fund with a benchmark **on their common period only**: the dates pres
 Both CAGRs run over the same days, and `excess_return = fund_cagr - benchmark_cagr`, in decimal (0.02 means 2 percentage points a year).
 If the common period is shorter than 360 days, the result is `None`.
 
+## Periods and windows in the API
+
+- A period such as `3Y` starts at the last NAV on or before the intended start date (365.25 days per year, rounded down to whole days), and ends at the fund's latest NAV.
+- If the fund has not been around that long, or the nearest earlier NAV is more than 7 days before the intended start, the period is `None`. A 2 year old fund never shows a 2 year number labelled as 5Y.
+- `1M`, `3M` and `6M` report only the plain gain (`absolute_return_pct`). `1Y`, `3Y` and `5Y` report the plain gain and the CAGR. `ALL` reports the CAGR only if the history is at least 360 days.
+- Risk metrics (volatility, Sharpe, Sortino, maximum drawdown and its details) use the fund's full history.
+
 ## Known limitations
 
-- Sharpe still uses a fixed minimum of 12 returns. For daily data that is far too small. Moving it to the shared minimum above is a small follow-up.
 - Metrics are historical observations, not predictions.
 - Benchmark proxy: until index data is ingested, a Nifty 50 index fund (UTI Nifty 50 Index Fund, Direct Growth, scheme 120716) can stand in. An index fund trails its index by its costs and tracking error, so label it as a proxy wherever it is shown. It suits large cap, flexi cap, ELSS and balanced funds. Mid and small cap funds need their own proxies.

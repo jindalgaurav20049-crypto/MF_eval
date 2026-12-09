@@ -1,0 +1,130 @@
+"""Test setup: a separate Postgres database with a small, known set of funds.
+
+Tests never touch the live `fundlens` database. They use `<live name>_test`
+(or TEST_DATABASE_URL), which is created on first use and emptied afterwards.
+Postgres must be running, same as for development.
+"""
+
+from __future__ import annotations
+
+import os
+import random
+from datetime import date, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import sessionmaker
+
+from app.config import settings
+from app.db.base import Base, get_db
+from app.db.models import AMC, NAVHistoryDaily, Scheme
+from app.main import app
+
+END_DATE = date(2025, 6, 30)
+START_DATE = date(2019, 1, 1)
+
+
+def _test_database_url():
+    explicit = os.environ.get("TEST_DATABASE_URL")
+    url = make_url(explicit or settings.database_url)
+    if not explicit:
+        url = url.set(database=f"{url.database}_test")
+    # Safety: tests drop tables, so refuse to run against anything not named *_test.
+    if not (url.database or "").endswith("_test"):
+        raise RuntimeError(f"Refusing to run tests against database {url.database!r}")
+    return url
+
+
+def _ensure_database_exists(url) -> None:
+    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        exists = conn.execute(
+            text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": url.database}
+        ).scalar()
+        if not exists:
+            conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+    admin.dispose()
+
+
+def _business_days(start: date, end: date) -> list[date]:
+    days, d = [], start
+    while d <= end:
+        if d.weekday() < 5:
+            days.append(d)
+        d += timedelta(days=1)
+    return days
+
+
+def _nav_walk(days: list[date], seed: int, drift: float, vol: float) -> list[float]:
+    rng = random.Random(seed)
+    nav, out = 100.0, []
+    for _ in days:
+        nav *= 1 + rng.gauss(drift, vol)
+        out.append(round(nav, 4))
+    return out
+
+
+# code, name, category, first date, seed, drift, vol
+FUNDS = [
+    ("100001", "Test Large Cap Fund - Direct Plan - Growth", "Large Cap", START_DATE, 1, 0.0006, 0.009),
+    ("100002", "Test Mid Cap Fund - Direct Plan - Growth", "Mid Cap", START_DATE, 2, 0.0008, 0.012),
+    ("100003", "Test New Small Cap Fund - Direct Plan - Growth", "Small Cap",
+     END_DATE - timedelta(days=140), 3, 0.0007, 0.013),
+    ("100004", "Test Short Duration Debt Fund - Direct Plan - Growth", "Debt Short Duration",
+     START_DATE, 4, 0.0002, 0.001),
+    # Proxy index funds. These codes are the real ones the benchmark mapping points at.
+    ("120716", "Test Nifty 50 Index Fund - Direct", "Index Fund", START_DATE, 5, 0.0005, 0.008),
+    ("153401", "Test Nifty Midcap 150 Index Fund - Direct", "Index Fund", START_DATE, 6, 0.0007, 0.011),
+]
+
+
+@pytest.fixture(scope="session")
+def test_engine():
+    url = _test_database_url()
+    _ensure_database_exists(url)
+    engine = create_engine(url)
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    with Session() as db:
+        amc = AMC(amfi_code="test-mutual-fund", name="Test Mutual Fund")
+        db.add(amc)
+        db.flush()
+        rows = []
+        for code, name, category, first, seed, drift, vol in FUNDS:
+            scheme = Scheme(
+                amfi_scheme_code=code,
+                amc_id=amc.id,
+                scheme_name=name,
+                sebi_category=category,
+                plan="Direct",
+                is_active=True,
+            )
+            db.add(scheme)
+            db.flush()
+            days = _business_days(first, END_DATE)
+            for d, nav in zip(days, _nav_walk(days, seed, drift, vol)):
+                rows.append({"scheme_id": scheme.id, "nav_date": d, "nav": nav})
+        db.bulk_insert_mappings(NAVHistoryDaily, rows)
+        db.commit()
+    yield engine
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+
+
+@pytest.fixture()
+def client(test_engine):
+    Session = sessionmaker(bind=test_engine)
+
+    def override_get_db():
+        db = Session()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    yield TestClient(app, raise_server_exceptions=False)
+    app.dependency_overrides.clear()

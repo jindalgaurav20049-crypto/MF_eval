@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -52,6 +51,18 @@ class ReturnMetrics(BaseModel):
     category_percentile: int | None = None  # 1–100, lower = better
 
 
+class DrawdownDetails(BaseModel):
+    """The deepest fall in the fund's history and how long it took to recover."""
+
+    peak_date: str | None = None  # YYYY-MM-DD, the high before the fall
+    trough_date: str | None = None  # YYYY-MM-DD, the low point
+    recovery_date: str | None = None  # YYYY-MM-DD, back at the old high; null if not yet
+    recovered: bool | None = None  # false means the fund is still below its old high
+    fall_days: int | None = None  # calendar days from peak to trough
+    recovery_days: int | None = None  # calendar days from trough to recovery
+    current_drawdown_pct: float | None = None  # how far below its all-time high today (<= 0)
+
+
 class RiskMetrics(BaseModel):
     std_dev_annualized: float | None = None
     beta: float | None = None
@@ -60,6 +71,7 @@ class RiskMetrics(BaseModel):
     upside_capture_ratio: float | None = None
     sharpe_ratio: float | None = None
     sortino_ratio: float | None = None
+    drawdown: DrawdownDetails | None = None
 
 
 class FundHealthScore(BaseModel):
@@ -104,6 +116,8 @@ class AdvancedSummary(BaseModel):
     fund_manager: str | None = None
     manager_tenure_years: float | None = None
     benchmark: str | None = None
+    benchmark_is_proxy: bool | None = None  # true when an index fund stands in for the index
+    benchmark_note: str | None = None
     sebi_category: str | None = None
 
 
@@ -131,11 +145,3 @@ class CompareResponse(BaseModel):
     mode: AnalysisMode
     schemes: list[CompareSchemeSlot]
     note: str | None = None
-
-
-# ── Error ─────────────────────────────────────────────────────────────────────
-
-class ErrorResponse(BaseModel):
-    detail: str
-    code: str | None = None
-    extra: dict[str, Any] | None = None

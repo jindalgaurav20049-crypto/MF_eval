@@ -84,6 +84,8 @@ cd apps/api && pytest
 cd ../../packages/analytics-engine && pytest
 ```
 
+The API tests use their own database, `fundlens_test`, which they create and empty by themselves, so they never touch your real data. Postgres must be running. Set `TEST_DATABASE_URL` to use a different test database. Its name must end in `_test`.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

@@ -96,6 +96,7 @@ export const DEFAULT_PRESENTATION_PROFILE: PresentationProfile = {
 // ── Errors ───────────────────────────────────────────────────────────────────
 export type ErrorCode =
   | "validation_error"
+  | "not_found"
   | "invalid_scheme_id"
   | "scheme_not_found"
   | "invalid_mode"
