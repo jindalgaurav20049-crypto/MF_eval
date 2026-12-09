@@ -7,7 +7,13 @@ import {
   View,
 } from "react-native";
 
-import { api, AdvancedSummary, BeginnerSummary, FundSummary } from "../api/client";
+import {
+  api,
+  AdvancedSummary,
+  BeginnerSummary,
+  FundSummary,
+  ReturnMetrics,
+} from "../api/client";
 import { useModeStore } from "../store/modeStore";
 import { colors } from "../theme/colors";
 
@@ -34,6 +40,18 @@ function fmtPct(v: number | null | undefined, digits = 1): string {
 
 function fmtNum(v: number | null | undefined, digits = 2): string {
   return v == null ? "—" : v.toFixed(digits);
+}
+
+const SHORT_PERIODS = new Set(["1M", "3M", "6M"]);
+
+// Periods under a year show the plain gain. Longer ones show the yearly growth rate (CAGR).
+function returnLabel(period: string): string {
+  return SHORT_PERIODS.has(period) ? `${period} return` : `${period} CAGR`;
+}
+
+function returnValue(rm: ReturnMetrics): string {
+  const value = SHORT_PERIODS.has(rm.period) ? rm.absolute_return_pct : rm.cagr_pct;
+  return value == null ? "Not enough history" : fmtPct(value);
 }
 
 function verdictColor(verdict: string | null | undefined): string {
@@ -138,16 +156,52 @@ function AdvancedBody({ summary }: { summary: AdvancedSummary }) {
       <Text style={styles.sectionTitle}>Returns by Period</Text>
       <View style={styles.card}>
         {summary.return_metrics.map((rm) => (
-          <Metric key={rm.period} label={`${rm.period} CAGR`} value={fmtPct(rm.cagr_pct)} />
+          <Metric key={rm.period} label={returnLabel(rm.period)} value={returnValue(rm)} />
         ))}
       </View>
+
+      {summary.benchmark ? (
+        <>
+          <Text style={styles.sectionTitle}>Versus Benchmark</Text>
+          <View style={styles.card}>
+            {summary.return_metrics
+              .filter((rm) => rm.vs_benchmark_pct != null)
+              .map((rm) => (
+                <Metric
+                  key={`vs-${rm.period}`}
+                  label={`${rm.period} vs ${summary.benchmark}`}
+                  value={`${fmtPct(rm.vs_benchmark_pct)} a year`}
+                />
+              ))}
+          </View>
+          {summary.benchmark_note ? (
+            <Text style={styles.noteText}>{summary.benchmark_note}</Text>
+          ) : null}
+        </>
+      ) : null}
 
       <Text style={styles.sectionTitle}>Risk Metrics</Text>
       <View style={styles.card}>
         <Metric label="Std Dev (annualized)" value={fmtPct(summary.risk_metrics?.std_dev_annualized)} />
         <Metric label="Sharpe Ratio" value={fmtNum(summary.risk_metrics?.sharpe_ratio)} />
         <Metric label="Max Drawdown" value={fmtPct(summary.risk_metrics?.max_drawdown_pct)} />
-        <Metric label="Sortino Ratio" value={summary.risk_metrics?.sortino_ratio != null ? fmtNum(summary.risk_metrics.sortino_ratio) : "Not yet available"} />
+        <Metric label="Sortino Ratio" value={summary.risk_metrics?.sortino_ratio != null ? fmtNum(summary.risk_metrics.sortino_ratio) : "Not enough history"} />
+        {summary.risk_metrics?.drawdown?.peak_date ? (
+          <>
+            <Metric
+              label="Worst fall"
+              value={`${summary.risk_metrics.drawdown.peak_date} to ${summary.risk_metrics.drawdown.trough_date}`}
+            />
+            <Metric
+              label="Recovered"
+              value={
+                summary.risk_metrics.drawdown.recovered
+                  ? `${summary.risk_metrics.drawdown.recovery_date} (${summary.risk_metrics.drawdown.recovery_days} days)`
+                  : "Not yet"
+              }
+            />
+          </>
+        ) : null}
       </View>
 
       <Text style={styles.sectionTitle}>Fund Details</Text>

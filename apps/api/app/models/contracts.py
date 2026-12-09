@@ -17,7 +17,8 @@ from app.models.schemas import AnalysisMode
 # ── scheme_id ─────────────────────────────────────────────────────────────────
 # Canonical fund identifier: the AMFI scheme code as a string of digits.
 # It maps to the amfi_scheme_code column, never to the integer primary key.
-SchemeId = Annotated[str, StringConstraints(pattern=r"^\d{4,8}$")]
+SCHEME_ID_PATTERN = r"^\d{4,8}$"
+SchemeId = Annotated[str, StringConstraints(pattern=SCHEME_ID_PATTERN)]
 
 
 # ── Periods ───────────────────────────────────────────────────────────────────
@@ -160,6 +161,7 @@ INITIAL_PRESENTATION_BY_KNOWLEDGE: dict[Knowledge, tuple[AnalysisMode, Explanati
 # ── Error model ───────────────────────────────────────────────────────────────
 class ErrorCode(str, Enum):
     VALIDATION_ERROR = "validation_error"
+    NOT_FOUND = "not_found"
     INVALID_SCHEME_ID = "invalid_scheme_id"
     SCHEME_NOT_FOUND = "scheme_not_found"
     INVALID_MODE = "invalid_mode"
@@ -172,6 +174,7 @@ class ErrorCode(str, Enum):
 # HTTP status used for each error code.
 ERROR_HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.VALIDATION_ERROR: 422,
+    ErrorCode.NOT_FOUND: 404,
     ErrorCode.INVALID_SCHEME_ID: 400,
     ErrorCode.SCHEME_NOT_FOUND: 404,
     ErrorCode.INVALID_MODE: 422,

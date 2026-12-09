@@ -1,3 +1,5 @@
+import { ErrorCode, isApiErrorResponse } from "../types/contracts";
+
 const API_BASE_URL =
   process.env.EXPO_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -59,6 +61,16 @@ export interface ReturnMetrics {
   category_percentile: number | null;
 }
 
+export interface DrawdownDetails {
+  peak_date: string | null;
+  trough_date: string | null;
+  recovery_date: string | null;
+  recovered: boolean | null;
+  fall_days: number | null;
+  recovery_days: number | null;
+  current_drawdown_pct: number | null;
+}
+
 export interface RiskMetrics {
   std_dev_annualized: number | null;
   beta: number | null;
@@ -67,6 +79,7 @@ export interface RiskMetrics {
   upside_capture_ratio: number | null;
   sharpe_ratio: number | null;
   sortino_ratio: number | null;
+  drawdown: DrawdownDetails | null;
 }
 
 export interface AdvancedSummary {
@@ -82,6 +95,8 @@ export interface AdvancedSummary {
   fund_manager: string | null;
   manager_tenure_years: number | null;
   benchmark: string | null;
+  benchmark_is_proxy: boolean | null;
+  benchmark_note: string | null;
   sebi_category: string | null;
 }
 
@@ -108,6 +123,31 @@ export interface CompareResponse {
   note: string | null;
 }
 
+// An error from the API, using the standard error shape (see docs/contracts.md).
+export class ApiRequestError extends Error {
+  status: number;
+  code: ErrorCode | null;
+
+  constructor(message: string, status: number, code: ErrorCode | null) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function toApiRequestError(response: Response): Promise<ApiRequestError> {
+  try {
+    const body: unknown = await response.json();
+    if (isApiErrorResponse(body)) {
+      return new ApiRequestError(body.error.message, response.status, body.error.code);
+    }
+  } catch {
+    // The body was not JSON. Fall through to the generic message.
+  }
+  return new ApiRequestError(`Request failed (${response.status})`, response.status, null);
+}
+
 async function fetchJSON<T>(
   path: string,
   params?: Record<string, string>
@@ -118,7 +158,7 @@ async function fetchJSON<T>(
   }
   const response = await fetch(url.toString());
   if (!response.ok) {
-    throw new Error(`API error ${response.status}: ${await response.text()}`);
+    throw await toApiRequestError(response);
   }
   return response.json() as Promise<T>;
 }

@@ -9,6 +9,20 @@ The list below comes from Gaurav's reference. Large cap, mid cap, flexi cap, ELS
 - We do not have index values (TRI history) yet. Until we do, a **proxy** can stand in: a Direct Growth index fund that tracks the same index. A proxy trails its index by costs and tracking error, so the app must label it as a proxy.
 - Where no benchmark data exists, the app says "benchmark not available" and shows nothing. It never substitutes a different benchmark silently.
 
+## What is wired in v1
+
+`apps/api/app/services/benchmarks.py` maps a fund's category to a proxy index fund:
+
+| Category | Shown as | Proxy fund | Kind |
+|---|---|---|---|
+| Mid Cap | Nifty Midcap 150 TRI | 153401 | Tier 1 |
+| Small Cap | Nifty Smallcap 250 TRI | 148519 | Tier 1 |
+| Large & Mid Cap | Nifty LargeMidcap 250 TRI | 152976 | Tier 1 |
+| Large Cap, Flexi Cap, ELSS, Multi Cap | Nifty 50 TRI (additional benchmark) | 120716 | Additional |
+
+Large Cap, Flexi Cap, ELSS and Multi Cap use the additional benchmark because we have no index fund yet for their Tier 1 benchmarks (Nifty 100, Nifty 500, Nifty 500 Multicap 50:25:25). The app says so in `benchmark_note`.
+The proxy funds are in `scripts/resolved_schemes.json`. Load them with `python scripts/ingest_nav_data.py`. Until they are loaded, a fund simply shows no benchmark comparison.
+
 ## Equity
 
 | Category | Tier 1 benchmark | Proxy found so far (Direct Growth) |

@@ -36,6 +36,7 @@ Every error response has this body:
 | code | HTTP | when |
 |---|---|---|
 | `validation_error` | 422 | request fails general validation |
+| `not_found` | 404 | the URL itself does not exist |
 | `invalid_scheme_id` | 400 | `scheme_id` is not a valid AMFI code format |
 | `scheme_not_found` | 404 | valid format, no such fund |
 | `invalid_mode` | 422 | `mode` is not `beginner` or `advanced` |

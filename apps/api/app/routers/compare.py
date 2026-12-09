@@ -5,33 +5,29 @@ Compare endpoint — real implementation, reusing app/services/fund_metrics.py
 
 from __future__ import annotations
 
+import re
+
 import structlog
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.db.base import get_db
 from app.db.models import Scheme
+from app.errors import ApiError
+from app.models.contracts import SCHEME_ID_PATTERN, ErrorCode
 from app.models.schemas import AnalysisMode, CompareResponse, CompareSchemeSlot
 from app.services.fund_metrics import (
     compute_metrics,
     load_nav_series,
+    period_metrics,
     simple_health_score,
-    trailing_window,
 )
+
+MIN_FUNDS = 2
+MAX_FUNDS = 5
 
 router = APIRouter(prefix="/compare", tags=["compare"])
 logger = structlog.get_logger(__name__)
-
-
-def _absolute_return_pct(series, years: float) -> float | None:
-    """Simple absolute % change over a trailing window — different from
-    CAGR, which annualizes. For a 1Y window these are close but not
-    identical; for consistency with what "1Y return" means to most fund
-    websites, this uses plain absolute change, not CAGR."""
-    window = trailing_window(series, years)
-    if len(window) < 2:
-        return None
-    return (window[-1].nav / window[0].nav - 1) * 100
 
 
 def _build_slot(db: Session, scheme: Scheme) -> CompareSchemeSlot:
@@ -40,8 +36,10 @@ def _build_slot(db: Session, scheme: Scheme) -> CompareSchemeSlot:
     health_score, _ = simple_health_score(full)
     latest_nav = float(series[-1].nav) if series else None
 
-    metrics_3y = compute_metrics(trailing_window(series, 3))
-    metrics_5y = compute_metrics(trailing_window(series, 5))
+    # A period the fund has not lived through is None, not a shorter period in disguise.
+    metrics_1y = period_metrics(series, "1Y")
+    metrics_3y = period_metrics(series, "3Y")
+    metrics_5y = period_metrics(series, "5Y")
 
     return CompareSchemeSlot(
         scheme_id=scheme.amfi_scheme_code,
@@ -49,17 +47,34 @@ def _build_slot(db: Session, scheme: Scheme) -> CompareSchemeSlot:
         category=scheme.sebi_category or "Unknown",
         expense_ratio_pct=None,  # not ingested yet
         nav=latest_nav,
-        return_1y_pct=_absolute_return_pct(series, 1),
-        return_3y_cagr_pct=metrics_3y.cagr_pct,
-        return_5y_cagr_pct=metrics_5y.cagr_pct,
+        return_1y_pct=metrics_1y.absolute_return_pct if metrics_1y else None,
+        return_3y_cagr_pct=metrics_3y.cagr_pct if metrics_3y else None,
+        return_5y_cagr_pct=metrics_5y.cagr_pct if metrics_5y else None,
         # These fields are named "_3y" in the schema — use the 3Y window's
         # values, not full-history (caught while fixing return_3y_cagr_pct
         # above; same underlying oversight).
-        std_dev_3y=metrics_3y.std_dev_annualized_pct,
-        sharpe_3y=metrics_3y.sharpe_ratio,
+        std_dev_3y=metrics_3y.std_dev_annualized_pct if metrics_3y else None,
+        sharpe_3y=metrics_3y.sharpe_ratio if metrics_3y else None,
         max_drawdown_pct=full.max_drawdown_pct,  # this one IS meant to be full-history
         fund_health_score=health_score,
     )
+
+
+def _parse_scheme_ids(raw: str) -> list[str]:
+    """Split, check and de-duplicate the comma-separated fund codes."""
+    ids = list(dict.fromkeys(part.strip() for part in raw.split(",") if part.strip()))
+    bad = [i for i in ids if not re.match(SCHEME_ID_PATTERN, i)]
+    if bad:
+        raise ApiError(
+            ErrorCode.INVALID_SCHEME_ID, "One or more fund codes are not valid.", {"invalid": bad}
+        )
+    if not MIN_FUNDS <= len(ids) <= MAX_FUNDS:
+        raise ApiError(
+            ErrorCode.VALIDATION_ERROR,
+            f"Pick between {MIN_FUNDS} and {MAX_FUNDS} different funds to compare.",
+            {"received": len(ids)},
+        )
+    return ids
 
 
 @router.get("", response_model=CompareResponse)
@@ -69,13 +84,19 @@ async def compare_funds(
     db: Session = Depends(get_db),
 ) -> CompareResponse:
     """Compare up to 5 mutual fund schemes side by side — real DB query."""
-    ids = [s.strip() for s in scheme_ids.split(",") if s.strip()]
+    ids = _parse_scheme_ids(scheme_ids)
     logger.info("compare_funds_requested", scheme_ids=ids, mode=mode)
 
     schemes = db.query(Scheme).filter(Scheme.amfi_scheme_code.in_(ids)).all()
-    # Preserve the order the caller asked for, skip any ID that wasn't found
     by_code = {s.amfi_scheme_code: s for s in schemes}
-    slots = [_build_slot(db, by_code[sid]) for sid in ids if sid in by_code]
+    missing = [sid for sid in ids if sid not in by_code]
+    if missing:
+        raise ApiError(
+            ErrorCode.SCHEME_NOT_FOUND,
+            "We could not find one or more of those funds.",
+            {"missing": missing},
+        )
+    slots = [_build_slot(db, by_code[sid]) for sid in ids]
 
     note = None
     if mode == AnalysisMode.BEGINNER and len(slots) > 2:

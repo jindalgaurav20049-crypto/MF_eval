@@ -64,3 +64,19 @@ def test_sharpe_custom_risk_free_rate():
 def test_sharpe_eleven_obs_returns_none():
     returns = _monthly_returns(11)
     assert sharpe_ratio(returns) is None
+
+
+def test_sharpe_daily_returns_need_about_half_a_year():
+    import random
+
+    rng = random.Random(1)
+    daily = [0.0005 + 0.01 * (rng.random() - 0.5) for _ in range(125)]
+    assert sharpe_ratio(daily, periods_per_year=252) is None
+    daily.append(0.001)
+    assert sharpe_ratio(daily, periods_per_year=252) is not None
+
+
+def test_sharpe_min_observations_can_be_overridden():
+    returns = [0.02, -0.01, 0.015, 0.008, -0.005, 0.012] * 2
+    assert sharpe_ratio(returns, periods_per_year=252) is None
+    assert sharpe_ratio(returns, periods_per_year=252, min_observations=12) is not None

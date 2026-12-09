@@ -5,13 +5,14 @@ from __future__ import annotations
 import math
 import statistics
 
-_MIN_OBSERVATIONS = 12  # Require at least 12 monthly returns for a meaningful Sharpe
+from analytics_engine.calculators._common import default_min_observations
 
 
 def sharpe_ratio(
     returns: list[float],
     risk_free_rate_annual: float = 0.065,
     periods_per_year: int = 12,
+    min_observations: int | None = None,
 ) -> float | None:
     """
     Compute the annualized Sharpe Ratio from a series of periodic returns.
@@ -27,6 +28,8 @@ def sharpe_ratio(
         returns: Periodic returns as decimals (e.g., monthly: [0.01, -0.02, ...]).
         risk_free_rate_annual: Annual risk-free rate as a decimal (default 6.5%, ~India T-bill).
         periods_per_year: Number of periods in a year (12 for monthly, 252 for daily).
+        min_observations: Fewest returns that make the result meaningful. Defaults to
+            about half a year (12 for monthly returns, 126 for daily returns).
 
     Returns:
         Annualized Sharpe Ratio, or None if computation is not meaningful.
@@ -36,7 +39,12 @@ def sharpe_ratio(
         >>> result is not None
         True
     """
-    if len(returns) < _MIN_OBSERVATIONS:
+    minimum = (
+        default_min_observations(periods_per_year)
+        if min_observations is None
+        else max(2, min_observations)
+    )
+    if len(returns) < minimum:
         return None
 
     risk_free_per_period = (1 + risk_free_rate_annual) ** (1.0 / periods_per_year) - 1
