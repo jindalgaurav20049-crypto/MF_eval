@@ -119,6 +119,7 @@ Controls what the UI shows and in what order. It never changes a financial value
 
 - **Direct and Regular plans**, **Growth option**, **active schemes**.
 - IDCW (dividend) options are excluded.
+- The exact rules, and why each exists, are in `docs/data-sources.md`.
 - A Direct plan and a Regular plan of the same fund are two separate schemes with two `scheme_id` values. The app can group them later.
 
 ## 10. Recommendations follow the fund category
