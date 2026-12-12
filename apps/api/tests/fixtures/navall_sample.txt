@@ -1,0 +1,103 @@
+Scheme Code;ISIN Div Payout/ ISIN Growth;ISIN Div Reinvestment;Scheme Name;Plan;Option;Net Asset Value;Date
+ 
+Open Ended Schemes(Children’s Fund - Childrens' Fund)
+ 
+Axis Mutual Fund
+ 
+135762;INF846K01WO1;-;Axis Children's Fund;Direct Plan;Growth Option;31.9322;09-Dec-2026
+135765;INF846K01WP8;-;Axis Children's Fund;Direct Plan;IDCW Option;29.4153;09-Dec-2026
+135759;INF846K01WJ1;-;Axis Children's Fund;Regular Plan;Growth Option;27.7502;09-Dec-2026
+135760;INF846K01WK9;-;Axis Children's Fund;Regular Plan;IDCW Option;25.6018;09-Dec-2026
+ 
+Open Ended Schemes(Debt Scheme - Banking and PSU Fund)
+ 
+Franklin Templeton Mutual Fund
+ 
+129008;INF090I01KR8;-;Franklin India Banking & PSU Debt Fund;Direct Plan;Growth;25.5126;09-Dec-2026
+129006;INF090I01KO5;-;Franklin India Banking & PSU Debt Fund;Regular Plan;Growth;24.3189;09-Dec-2026
+129009;INF090I01KS6;INF090I01KT4;Franklin India Banking & PSU Debt Fund;Direct Plan;IDCW;11.5447;09-Dec-2026
+ 
+Kotak Mahindra Mutual Fund
+ 
+123689;INF174K01KI5;INF174K01KJ3;Kotak Banking and PSU Debt Fund;Direct Plan;Annual Dividend;17.1427;15-Sep-2017
+123693;INF174K01KH7;-;Kotak Banking and PSU Debt Fund;Direct Plan;Growth;73.2204;09-Dec-2026
+ 
+Open Ended Schemes(Debt Scheme - Credit Risk Fund)
+ 
+Franklin Templeton Mutual Fund
+ 
+148304;INF090I01VZ8;-;Franklin India Credit Risk Fund (No. of segregated portfolios-3);Direct Plan;Growth;0.0000;09-Dec-2026
+ 
+ICICI Prudential Mutual Fund
+ 
+130947;INF109KA1I84;-;ICICI Prudential Corporate Bond Fund;;;14.9782;24-Apr-2020
+120711;INF109K01V00;-;ICICI Prudential Credit Risk Fund;Direct Plan;Growth;39.1420;09-Dec-2026
+ 
+UTI Mutual Fund
+ 
+148239;INF789F1ARG8;INF789F1ARH6;UTI - Credit Risk Fund (Segregated - 06032020);;;0;09-Dec-2026
+ 
+Open Ended Schemes(Debt Scheme - Dynamic Bond)
+ 
+Tata Mutual Fund
+ 
+119097;INF277K01MV5;-;Tata Dynamic Bond Fund;Direct Plan;Growth Option;38.2366;23-Sep-2022
+ 
+Open Ended Schemes(Debt Scheme - Gilt Fund)
+ 
+Bandhan Mutual Fund
+ 
+118464;INF194K01Q29;-;Bandhan Gilt   Fund;Direct Plan;Growth;41.2569;09-Dec-2026
+108557;INF194K01EH8;INF194K01EG0;Bandhan Gilt    Fund;Regular Plan;Quarterly IDCW;12.0693;09-Dec-2026
+ 
+Kotak Mahindra Mutual Fund
+ 
+119757;INF174K01KM7;-;Kotak Gilt Fund;Direct Plan;Investment Provident Fund and Trust-Growth;115.1592;09-Dec-2026
+119759;INF174K01KE4;-;Kotak Gilt Fund;Direct Plan;Growth;112.4346;09-Dec-2026
+ 
+Nippon India Mutual Fund
+ 
+109717;INF204K01BX8;-;Nippon India Gilt Fund;Regular Plan;Institutional Plan-Growth Option;40.0129;09-Dec-2026
+118672;INF204K01XP8;-;Nippon India Gilt Fund;Direct Plan;Growth Option;44.6935;09-Dec-2026
+ 
+PGIM India Mutual Fund
+ 
+138472;INF223J01ND7;-;PGIM India Gilt Fund;Direct Plan;Direct Growth;33.6864;09-Dec-2026
+138470;INF223J01AQ6;-;PGIM India Gilt Fund;Regular Plan;Regular Growth;30.7533;09-Dec-2026
+ 
+Open Ended Schemes(Debt Scheme - Medium Duration Fund)
+118554;INF090I01JI9;-;Franklin India Income Opportunities Fund;Direct Plan;Growth;26.5759;09-Dec-2026
+ 
+Open Ended Schemes(Debt Scheme - Money Market Fund)
+ 
+Franklin Templeton Mutual Fund
+ 
+118506;INF090I01GV8;-;Franklin India Money Market Fund;Direct Plan;Retail Plan Growth;56.8782;09-Dec-2026
+101357;INF090I01CA1;-;Franklin India Money Market Fund;Regular Plan;Growth;54.9292;09-Dec-2026
+ 
+Open Ended Schemes(Equity Scheme - Large Cap Fund)
+ 
+Axis Mutual Fund
+ 
+120465;INF846K01EW2;-;Axis Large Cap Fund;Direct Plan;Growth Option;71.2345;09-Dec-2026
+112277;INF846K01131;-;Axis Large Cap Fund;Regular Plan;Growth Option;58.1021;09-Dec-2026
+ 
+Open Ended Schemes(Hybrid Scheme - Dynamic Asset Allocation or Balanced Advantage)
+ 
+HDFC Mutual Fund
+ 
+118955;INF179K01XD8;-;HDFC Balanced Advantage Fund;Direct Plan;Growth Option;520.1234;09-Dec-2026
+ 
+Open Ended Schemes(Other Scheme - Index Funds)
+ 
+UTI Mutual Fund
+ 
+120716;INF789F01XA9;-;UTI Nifty 50 Index Fund;Direct Plan;Growth Option;180.1234;09-Dec-2026
+100999;-;-;UTI Nifty Test Fund;Direct Plan;Growth;N.A.;09-Dec-2026
+this line is not a data line;but has semicolons
+ 
+Close Ended Schemes(Equity Scheme - ELSS)
+ 
+Test Mutual Fund
+ 
+170001;INF000X000001;-;Test Closed ELSS Fund;Direct Plan;Growth;10.5;09-Dec-2026

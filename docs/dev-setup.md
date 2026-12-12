@@ -20,7 +20,15 @@ pip install requests
 
 After activating, `which alembic` and `which uvicorn` should point inside `apps/api/.venv`. If they point elsewhere, the venv is not active.
 
-If the database is empty, load the funds from the repo root with the venv active: `python scripts/ingest_nav_data.py`.
+If the database is empty, load the funds from the repo root with the venv active:
+
+```bash
+alembic upgrade head
+python scripts/sync_scheme_master.py
+python scripts/ingest_nav_data.py
+```
+
+`sync_scheme_master.py` loads the list of supported funds from AMFI (see `docs/data-sources.md`). `ingest_nav_data.py` loads price history for the curated funds. `alembic upgrade head` must be run from `apps/api`.
 
 ## 1. Start infrastructure
 
