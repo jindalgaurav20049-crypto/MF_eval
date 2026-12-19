@@ -25,10 +25,10 @@ If the database is empty, load the funds from the repo root with the venv active
 ```bash
 alembic upgrade head
 python scripts/sync_scheme_master.py
-python scripts/ingest_nav_data.py
+python scripts/ingest_history.py --limit 30
 ```
 
-`sync_scheme_master.py` loads the list of supported funds from AMFI (see `docs/data-sources.md`). `ingest_nav_data.py` loads price history for the curated funds. `alembic upgrade head` must be run from `apps/api`.
+`sync_scheme_master.py` loads the list of supported funds from AMFI (see `docs/data-sources.md`). `ingest_history.py` loads price history (drop `--limit 30` to load every fund; see `docs/data-sources.md`). `alembic upgrade head` must be run from `apps/api`.
 
 ## 1. Start infrastructure
 

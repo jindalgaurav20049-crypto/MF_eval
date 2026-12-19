@@ -60,6 +60,10 @@ class Scheme(Base):
     benchmark_name: Mapped[str | None] = mapped_column(String(200))
     isin: Mapped[str | None] = mapped_column(String(20))
     master_synced_at = mapped_column(TIMESTAMP(timezone=True))  # last time AMFI's list confirmed it
+    # Price history loading (see app/services/nav_history.py). NULL status = not attempted yet.
+    history_status: Mapped[str | None] = mapped_column(String(20))
+    history_synced_at = mapped_column(TIMESTAMP(timezone=True))
+    history_note: Mapped[str | None] = mapped_column(Text)
     inception_date = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
     created_at = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

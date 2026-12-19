@@ -73,8 +73,29 @@ Category labels come from AMFI's category header, written in the same style as t
 
 Funds get one clean label however AMFI words it, for example `Large Cap`, `Mid Cap`, `ELSS`, `Sectoral/Thematic`, `Debt Short Duration`, `Hybrid - Balanced Advantage`, `Index Fund`, `FoF Domestic`, `Gold ETF`. Older debt names are mapped to the SEBI names (`Short Term` becomes `Short Duration`, `Floating Interest Rates` becomes `Floater`). Two older debt names have no clear SEBI equivalent and keep their own labels: `Dynamic Term` and `Ultra Short to Short Term`. Index funds are about one fifth of the supported funds, and sectoral/thematic funds about one seventh.
 
+## Price history: Tigzig
+
+AMFI's file has only the latest NAV, so history comes from Tigzig's batch NAV API
+(`GET https://api.tigzig.com/mf/v1/nav?schemes=code1,code2,...`, chosen in Session 4).
+Batches of 6 funds were reliable for full history. Larger batches timed out.
+
+Run after the fund list is loaded (`sync_scheme_master.py`):
+
+```
+python scripts/ingest_history.py --status
+python scripts/ingest_history.py --dry-run
+python scripts/ingest_history.py --limit 30
+python scripts/ingest_history.py
+```
+
+- **Order:** the benchmark index funds first, then Large Cap, Flexi Cap, Mid Cap, Small Cap, Large & Mid Cap, Multi Cap, ELSS, Focused, Value, Contra, Dividend Yield, Index Funds, Balanced Advantage, Aggressive Hybrid and the main debt categories. Everything else follows.
+- **Safety:** it shows the plan and asks before fetching (`--yes` skips the question). Progress is saved after every batch, so you can stop and run it again.
+- **Failures are never silent.** Each fund gets a status in `scheme.history_status`: `loaded`, `not_found` (the API has no data), `failed` (errors or timeouts, try `--retry-failed`) or `too_short` (fewer than 2 usable prices). `history_note` holds the reason. A batch that keeps failing is split in halves, down to single funds, so one bad fund costs only itself.
+- **Cleaning:** rows with an unreadable date or a NAV that is not a positive number are dropped and counted, as are duplicate dates and future dates. NAV is stored to 4 decimals. A one-day move bigger than 40% is flagged in `history_note` and in the report, and kept, for a human to review.
+- **Repeating is safe:** dates already stored are skipped, so `--force` only adds new dates.
+
 ## Not done yet
 
-- Price history for the new funds (Day 7).
+- Daily refresh and a data-freshness flag in the API (Day 8).
 - Marking a fund inactive when it leaves the AMFI list (Day 8, with the daily refresh).
 - Expense ratio and AUM, which AMFI publishes separately.
