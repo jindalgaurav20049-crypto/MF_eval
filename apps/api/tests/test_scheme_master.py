@@ -6,7 +6,6 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from sqlalchemy.orm import Session
 
 from app.db.models import AMC, NAVHistoryDaily, Scheme
 from app.services.scheme_master import (
@@ -180,18 +179,6 @@ def test_display_name_follows_the_existing_style(by_code):
 
 
 # ── Writing to the database ───────────────────────────────────────────────────
-
-
-@pytest.fixture()
-def db(test_engine):
-    """A session whose changes are rolled back, so these tests leave no trace."""
-    connection = test_engine.connect()
-    transaction = connection.begin()
-    session = Session(bind=connection, join_transaction_mode="create_savepoint")
-    yield session
-    session.close()
-    transaction.rollback()
-    connection.close()
 
 
 @pytest.fixture()
