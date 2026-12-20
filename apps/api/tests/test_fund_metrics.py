@@ -86,6 +86,7 @@ def test_period_the_fund_has_not_lived_through_is_none():
 
 from app.services.fund_metrics import (  # noqa: E402
     compute_metrics,
+    describe_large_moves,
     normalize_nav_series,
     unit_factor,
 )
@@ -192,3 +193,69 @@ def test_metrics_are_sane_after_a_unit_change_and_absurd_before():
     assert broken.std_dev_annualized_pct > 100  # one +9,900% day wrecks volatility
     assert fixed.std_dev_annualized_pct < 1  # a steady fund is steady
     assert fixed.max_drawdown_pct == pytest.approx(0.0, abs=1e-9)
+
+
+# ── One-off spikes that are not a power of ten ────────────────────────────────
+
+
+def test_a_big_spike_that_comes_straight_back_is_a_data_error():
+    cleaned, notes = normalize_nav_series(points(10, 10.1, 29.5, 10.15, 10.2))  # +192%, then -66%
+    assert values(cleaned) == [10, 10.1, 10.15, 10.2]
+    assert "1 price(s)" in notes[0]
+
+
+def test_a_dip_that_recovers_at_once_is_a_data_error():
+    cleaned, _ = normalize_nav_series(points(10, 10.1, 5.25, 10.12, 10.2))  # -48%, then +93%
+    assert values(cleaned) == [10, 10.1, 10.12, 10.2]
+
+
+def test_a_spike_lasting_three_prices_is_dropped():
+    cleaned, notes = normalize_nav_series(points(10, 10.1, 25, 25.5, 24, 10.2, 10.3))
+    assert values(cleaned) == [10, 10.1, 10.2, 10.3]
+    assert "3 price(s)" in notes[0]
+
+
+def test_a_big_move_that_stays_is_left_alone_even_if_it_is_large():
+    series = points(10, 10.1, 14.6, 14.7, 14.8)  # +45% and it holds
+    cleaned, notes = normalize_nav_series(series)
+    assert cleaned is series and notes == []
+
+
+def test_a_crash_followed_by_only_a_partial_recovery_is_left_alone():
+    series = points(100, 101, 40, 70, 72)  # -60%, then back to 70: not undone
+    cleaned, notes = normalize_nav_series(series)
+    assert cleaned is series and notes == []
+
+
+def test_a_spike_and_a_unit_change_in_one_series():
+    cleaned, notes = normalize_nav_series(points(10, 10.1, 29.5, 10.15, 1015, 1016))
+    assert values(cleaned) == [1000, 1010, 1015, 1015, 1016]
+    assert len(notes) == 2
+
+
+def test_a_move_just_under_the_threshold_is_not_touched():
+    series = points(10, 10.1, 14.0, 10.2)  # +38.6%: big, but under 40%
+    cleaned, notes = normalize_nav_series(series)
+    assert cleaned is series and notes == []
+
+
+# ── Telling users about big moves that were kept ──────────────────────────────
+
+
+def test_no_note_when_there_are_no_large_moves():
+    assert describe_large_moves(points(10, 10.1, 10.2, 9.9)) == []
+
+
+def test_a_kept_crash_gets_a_plain_note():
+    notes = describe_large_moves(points(100, 101, 40, 41))
+    assert len(notes) == 1
+    assert "-60% on 3 Jan 2020" in notes[0]
+    assert "included in the risk figures" in notes[0]
+
+
+def test_the_two_biggest_moves_are_named_and_the_rest_counted():
+    series = points(100, 150, 150, 60, 60, 20, 20, 40)  # +50%, -60%, -67%, +100%
+    note = describe_large_moves(series)[0]
+    assert "-67% on 6 Jan 2020" in note and "+100% on 8 Jan 2020" in note
+    assert "(4 in total)" in note
+    assert "+50%" not in note

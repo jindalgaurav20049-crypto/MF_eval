@@ -45,6 +45,8 @@ class NavPoint:
 UNIT_FACTORS = (10.0, 100.0, 1000.0)
 UNIT_TOLERANCE = 0.06  # the day's real market move rides on top of the unit change
 GLITCH_LOOKAHEAD = 3  # a jump that reverts within this many prices was a data error
+SPIKE_THRESHOLD = 0.40  # a one-day move bigger than this that is undone soon after is a data error
+SPIKE_REVERT_RANGE = (0.9, 1.1)  # "undone" = back within 10% of the price before the jump
 
 
 def unit_factor(ratio: float) -> float | None:
@@ -67,8 +69,11 @@ def normalize_nav_series(series: list[NavPoint]) -> tuple[list[NavPoint], list[s
     - A jump of about 10x, 100x or 1000x (up or down) that STAYS is a unit change: every
       earlier price is rescaled to the new unit, so the series is continuous and returns are real.
     - A jump of that size that reverts within a few prices is a data error: those prices are dropped.
-    - Every other move is left alone, however large. A real crash (for example a credit event)
-      is not a power of ten, and hiding it would be dishonest.
+    - Any other one-day move of more than 40% that is undone within a few prices (the price is
+      back within 10% of where it was) is also a data error. No fund swings +80% and -45% on
+      consecutive days. Those prices are dropped.
+    - Every other move is left alone, however large. A real crash that stays (for example a
+      credit event) does not undo itself, and hiding it would be dishonest.
 
     Returns the cleaned series and plain-language notes to show to users.
     """
@@ -82,8 +87,23 @@ def normalize_nav_series(series: list[NavPoint]) -> tuple[list[NavPoint], list[s
     while i < n:
         previous = kept[-1].nav
         point = series[i]
-        factor = unit_factor(point.nav / previous) if previous > 0 else None
+        ratio = point.nav / previous if previous > 0 else 1.0
+        factor = unit_factor(ratio) if previous > 0 else None
         if factor is None:
+            if abs(ratio - 1) > SPIKE_THRESHOLD:  # a big move that is not a power of ten
+                low, high = SPIKE_REVERT_RANGE
+                undone = next(
+                    (
+                        k
+                        for k in range(1, GLITCH_LOOKAHEAD + 1)
+                        if i + k < n and low <= series[i + k].nav / previous <= high
+                    ),
+                    None,
+                )
+                if undone is not None:  # it came straight back: a data error
+                    dropped.extend(p.nav_date for p in series[i : i + undone])
+                    i += undone
+                    continue
             kept.append(point)
             i += 1
             continue
@@ -127,6 +147,29 @@ def normalize_nav_series(series: list[NavPoint]) -> tuple[list[NavPoint], list[s
     return cleaned, notes
 
 
+def describe_large_moves(
+    series: list[NavPoint], threshold: float = SPIKE_THRESHOLD, max_examples: int = 2
+) -> list[str]:
+    """A note about big one-day moves that were KEPT (they stayed, so we treat them as real).
+
+    Users should know their risk figures include them, and what can cause them.
+    """
+    moves: list[tuple[date, float]] = []
+    for before, after in zip(series, series[1:]):
+        if before.nav > 0 and abs(after.nav / before.nav - 1) > threshold:
+            moves.append((after.nav_date, after.nav / before.nav - 1))
+    if not moves:
+        return []
+    biggest = sorted(sorted(moves, key=lambda m: -abs(m[1]))[:max_examples])
+    examples = ", ".join(f"{change * 100:+.0f}% on {_day(day)}" for day, change in biggest)
+    total = f" ({len(moves)} in total)" if len(moves) > max_examples else ""
+    return [
+        f"This fund's history includes large one-day price changes ({examples}){total}. "
+        "These are the prices AMFI published and can come from events such as a merger, "
+        "bonus units or a segregated portfolio. They are included in the risk figures."
+    ]
+
+
 def load_nav_series_with_notes(db: Session, scheme_id: int) -> tuple[list[NavPoint], list[str]]:
     """The fund's prices, cleaned of unit changes, plus notes about anything that was adjusted."""
     rows = (
@@ -136,7 +179,8 @@ def load_nav_series_with_notes(db: Session, scheme_id: int) -> tuple[list[NavPoi
         .all()
     )
     raw = [NavPoint(nav_date=row.nav_date, nav=float(row.nav)) for row in rows]
-    return normalize_nav_series(raw)
+    cleaned, notes = normalize_nav_series(raw)
+    return cleaned, notes + describe_large_moves(cleaned)
 
 
 def load_nav_series(db: Session, scheme_id: int) -> list[NavPoint]:

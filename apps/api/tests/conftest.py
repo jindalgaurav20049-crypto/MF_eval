@@ -72,6 +72,8 @@ STALE_END_DATE = date(2025, 5, 2)  # one fund stops updating two months before t
 TEST_TODAY = date(2025, 7, 2)
 
 REBASED = {"100006": (date(2022, 3, 15), 100)}  # fund code -> (unit change date, factor)
+# A real, lasting one-day crash (a credit event, say): the NAV halves on this date and stays there.
+CRASHED = {"100007": (date(2023, 3, 15), 0.5)}
 
 # code, name, category, first date, seed, drift, vol[, last date]
 FUNDS = [
@@ -85,6 +87,8 @@ FUNDS = [
      START_DATE, 7, 0.0005, 0.010, STALE_END_DATE),
     ("100006", "Test Rebased Liquid Fund - Direct Plan - Growth", "Debt Liquid",
      START_DATE, 8, 0.0002, 0.0003),
+    ("100007", "Test Credit Event Fund - Direct Plan - Growth", "Debt Credit Risk",
+     START_DATE, 9, 0.0002, 0.0004),
     # Proxy index funds. These codes are the real ones the benchmark mapping points at.
     ("120716", "Test Nifty 50 Index Fund - Direct", "Index Fund", START_DATE, 5, 0.0005, 0.008),
     ("153401", "Test Nifty Midcap 150 Index Fund - Direct", "Index Fund", START_DATE, 6, 0.0007, 0.011),
@@ -121,6 +125,9 @@ def test_engine():
             navs = _nav_walk(days, seed, drift, vol)
             if code in REBASED:  # a unit change: the NAV jumps by the factor and stays there
                 when, factor = REBASED[code]
+                navs = [round(n * factor, 4) if d >= when else n for d, n in zip(days, navs)]
+            if code in CRASHED:
+                when, factor = CRASHED[code]
                 navs = [round(n * factor, 4) if d >= when else n for d, n in zip(days, navs)]
             for d, nav in zip(days, navs):
                 rows.append({"scheme_id": scheme.id, "nav_date": d, "nav": nav})

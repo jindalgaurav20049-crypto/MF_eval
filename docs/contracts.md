@@ -151,7 +151,8 @@ Price history can contain a **unit change**: a fund changes the face value of a 
 - A jump of about 10x, 100x or 1000x (up or down, within 6%) that **stays** is a unit change. All earlier prices are
   rescaled to the new unit when the data is read, so returns are real. The stored data is never changed.
 - A jump of that size that **reverts within 3 prices** is a data error, and those prices are ignored.
-- Any other move, however large, is left alone. A real crash is not a power of ten, and hiding it would be dishonest.
+- Any other one-day move of more than 40% that is **undone within 3 prices** (the price is back within 10% of where it was) is also a data error, and those prices are ignored. No fund swings +80% and -45% on consecutive days.
+- Any other move, however large, that **stays** is left alone. A real crash does not undo itself, and hiding it would be dishonest. A single step of 40% or more that stays can be a real event, or bonus units or a merger. `scripts/check_history_quality.py` lists them for a human to review. A fund whose history keeps such a move gets a `data_notes` entry naming the biggest moves, so users know the risk figures include them.
 - Whenever something was adjusted, `data_notes` on the summary lists plain-language notes, and the app shows them.
   It is an empty list for normal funds.
 
