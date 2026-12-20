@@ -15,6 +15,8 @@ Known gaps, flagged rather than hidden:
 
 from __future__ import annotations
 
+from datetime import date
+
 import structlog
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy import or_
@@ -36,10 +38,11 @@ from app.models.schemas import (
     RiskMetrics,
 )
 from app.services.benchmarks import excess_vs_benchmark, load_benchmark
+from app.services.daily_refresh import get_today, is_stale
 from app.services.fund_metrics import (
     PERIOD_YEARS,
     compute_metrics,
-    load_nav_series,
+    load_nav_series_with_notes,
     period_metrics,
     period_series,
     simple_health_score,
@@ -73,6 +76,7 @@ def _to_search_result(db: Session, scheme: Scheme) -> FundSearchResult:
         # it's an assumption, not verified data. Flag, don't hide.
         option=scheme.option or "Growth",
         nav=_latest_nav(db, scheme.id),
+        nav_date=scheme.latest_nav_date.isoformat() if scheme.latest_nav_date else None,
         aum_cr=None,  # not ingested — no data source wired for this yet
     )
 
@@ -113,6 +117,7 @@ async def get_fund_summary(
     scheme_id: str = Path(..., pattern=SCHEME_ID_PATTERN, description="AMFI scheme code"),
     mode: AnalysisMode = Query(AnalysisMode.BEGINNER, description="Analysis mode: beginner | advanced"),
     db: Session = Depends(get_db),
+    today: date = Depends(get_today),
 ) -> BeginnerSummary | AdvancedSummary:
     """
     Return fund summary computed live from real NAV data.
@@ -131,9 +136,15 @@ async def get_fund_summary(
             {"scheme_id": scheme_id},
         )
 
-    series = load_nav_series(db, scheme.id)
+    series, data_notes = load_nav_series_with_notes(db, scheme.id)
     full = compute_metrics(series)
     health_score, confidence = simple_health_score(full)
+    latest_date = series[-1].nav_date if series else None
+    freshness = {
+        "data_as_of": latest_date.isoformat() if latest_date else None,
+        "is_stale": is_stale(latest_date, today),
+        "data_notes": data_notes,
+    }
 
     health = FundHealthScore(
         overall=health_score,
@@ -170,6 +181,7 @@ async def get_fund_summary(
             sip_note="Suitable for long-term wealth creation (5+ years horizon)"
             if full.years_covered >= 5
             else "Limited history available — review carefully before investing",
+            **freshness,
         )
 
     # Advanced mode: every period the fund has lived through
@@ -230,6 +242,7 @@ async def get_fund_summary(
         benchmark_is_proxy=True if benchmark else None,
         benchmark_note=benchmark[0].note if benchmark else None,
         sebi_category=scheme.sebi_category,
+        **freshness,
     )
 
 

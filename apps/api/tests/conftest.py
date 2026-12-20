@@ -21,6 +21,7 @@ from app.config import settings
 from app.db.base import Base, get_db
 from app.db.models import AMC, NAVHistoryDaily, Scheme
 from app.main import app
+from app.services.daily_refresh import get_today
 
 END_DATE = date(2025, 6, 30)
 START_DATE = date(2019, 1, 1)
@@ -66,7 +67,13 @@ def _nav_walk(days: list[date], seed: int, drift: float, vol: float) -> list[flo
     return out
 
 
-# code, name, category, first date, seed, drift, vol
+STALE_END_DATE = date(2025, 5, 2)  # one fund stops updating two months before the others
+# "Today" for API tests: two days after the newest price, so most funds are fresh.
+TEST_TODAY = date(2025, 7, 2)
+
+REBASED = {"100006": (date(2022, 3, 15), 100)}  # fund code -> (unit change date, factor)
+
+# code, name, category, first date, seed, drift, vol[, last date]
 FUNDS = [
     ("100001", "Test Large Cap Fund - Direct Plan - Growth", "Large Cap", START_DATE, 1, 0.0006, 0.009),
     ("100002", "Test Mid Cap Fund - Direct Plan - Growth", "Mid Cap", START_DATE, 2, 0.0008, 0.012),
@@ -74,6 +81,10 @@ FUNDS = [
      END_DATE - timedelta(days=140), 3, 0.0007, 0.013),
     ("100004", "Test Short Duration Debt Fund - Direct Plan - Growth", "Debt Short Duration",
      START_DATE, 4, 0.0002, 0.001),
+    ("100005", "Test Lagging Fund - Direct Plan - Growth", "Flexi Cap",
+     START_DATE, 7, 0.0005, 0.010, STALE_END_DATE),
+    ("100006", "Test Rebased Liquid Fund - Direct Plan - Growth", "Debt Liquid",
+     START_DATE, 8, 0.0002, 0.0003),
     # Proxy index funds. These codes are the real ones the benchmark mapping points at.
     ("120716", "Test Nifty 50 Index Fund - Direct", "Index Fund", START_DATE, 5, 0.0005, 0.008),
     ("153401", "Test Nifty Midcap 150 Index Fund - Direct", "Index Fund", START_DATE, 6, 0.0007, 0.011),
@@ -93,7 +104,9 @@ def test_engine():
         db.add(amc)
         db.flush()
         rows = []
-        for code, name, category, first, seed, drift, vol in FUNDS:
+        for code, name, category, first, seed, drift, vol, *rest in FUNDS:
+            last = rest[0] if rest else END_DATE
+            days = _business_days(first, last)
             scheme = Scheme(
                 amfi_scheme_code=code,
                 amc_id=amc.id,
@@ -101,11 +114,15 @@ def test_engine():
                 sebi_category=category,
                 plan="Direct",
                 is_active=True,
+                latest_nav_date=days[-1],
             )
             db.add(scheme)
             db.flush()
-            days = _business_days(first, END_DATE)
-            for d, nav in zip(days, _nav_walk(days, seed, drift, vol)):
+            navs = _nav_walk(days, seed, drift, vol)
+            if code in REBASED:  # a unit change: the NAV jumps by the factor and stays there
+                when, factor = REBASED[code]
+                navs = [round(n * factor, 4) if d >= when else n for d, n in zip(days, navs)]
+            for d, nav in zip(days, navs):
                 rows.append({"scheme_id": scheme.id, "nav_date": d, "nav": nav})
         db.bulk_insert_mappings(NAVHistoryDaily, rows)
         db.commit()
@@ -126,6 +143,7 @@ def client(test_engine):
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_today] = lambda: TEST_TODAY
     yield TestClient(app, raise_server_exceptions=False)
     app.dependency_overrides.clear()
 

@@ -64,12 +64,34 @@ class Scheme(Base):
     history_status: Mapped[str | None] = mapped_column(String(20))
     history_synced_at = mapped_column(TIMESTAMP(timezone=True))
     history_note: Mapped[str | None] = mapped_column(Text)
+    # Newest NAV date we hold for this scheme. Kept up to date by the loaders, so "how fresh
+    # is our data" never needs a scan of the whole price table.
+    latest_nav_date = mapped_column(Date)
     inception_date = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, server_default="true")
     created_at = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 
     amc: Mapped[AMC] = relationship("AMC", back_populates="schemes")
+
+
+class RefreshRun(Base):
+    """One run of the daily refresh (scripts/daily_refresh.py). The newest successful run
+    tells the API how fresh the data is."""
+
+    __tablename__ = "refresh_run"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    started_at = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    finished_at = mapped_column(TIMESTAMP(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False)  # running|success|failed|skipped
+    source_date = mapped_column(Date)  # newest NAV date in AMFI's file
+    schemes_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    schemes_updated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    nav_rows_added: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    schemes_deactivated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    history_loaded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class NAVHistoryDaily(Base):

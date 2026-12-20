@@ -80,3 +80,115 @@ def test_all_under_a_year_is_not_annualized():
 
 def test_period_the_fund_has_not_lived_through_is_none():
     assert period_metrics(_series(400), "3Y") is None
+
+
+# ── Unit changes and data errors in price history ─────────────────────────────
+
+from app.services.fund_metrics import (  # noqa: E402
+    compute_metrics,
+    normalize_nav_series,
+    unit_factor,
+)
+
+
+def points(*navs, start=date(2020, 1, 1)):
+    return [NavPoint(start + timedelta(days=i), float(n)) for i, n in enumerate(navs)]
+
+
+def values(series):
+    return [round(p.nav, 4) for p in series]
+
+
+@pytest.mark.parametrize(
+    "ratio, expected",
+    [
+        (10.0, 10.0), (100.04, 100.0), (9.6, 10.0), (10.5, 10.0), (1000.0, 1000.0),
+        (0.1, 0.1), (0.0099, 0.01), (1.0, None), (2.0, None), (0.4, None), (30.0, None),
+        (11.5, None), (0.5, None),
+    ],
+)
+def test_unit_factor(ratio, expected):
+    result = unit_factor(ratio)
+    assert (result is None) if expected is None else result == pytest.approx(expected)
+
+
+def test_a_normal_series_is_returned_untouched():
+    series = points(10, 10.1, 10.05, 10.2)
+    cleaned, notes = normalize_nav_series(series)
+    assert cleaned is series and notes == []
+
+
+def test_a_unit_change_up_rescales_all_earlier_prices():
+    cleaned, notes = normalize_nav_series(points(10, 10.1, 10.2, 1020, 1030, 1040))
+    assert values(cleaned) == [1000, 1010, 1020, 1020, 1030, 1040]
+    assert len(notes) == 1
+    assert "multiplied by 100" in notes[0] and "4 Jan 2020" in notes[0]
+
+
+def test_a_unit_change_down_divides_earlier_prices():
+    cleaned, notes = normalize_nav_series(points(1000, 1010, 101, 102))
+    assert values(cleaned) == [100, 101, 101, 102]
+    assert "divided by 10" in notes[0]
+
+
+def test_the_days_real_market_move_rides_on_top_of_the_unit_change():
+    cleaned, _ = normalize_nav_series(points(10, 10, 103.5, 103.6))
+    # Earlier prices are scaled by exactly 10, so the 3.5% rise on that day stays a real return.
+    assert values(cleaned) == [100, 100, 103.5, 103.6]
+
+
+def test_two_unit_changes_compound():
+    cleaned, notes = normalize_nav_series(points(10, 10, 100, 100, 1000, 1000))
+    assert values(cleaned) == [1000, 1000, 1000, 1000, 1000, 1000]
+    assert len(notes) == 2
+
+
+def test_a_spike_that_reverts_is_a_data_error_and_is_dropped():
+    cleaned, notes = normalize_nav_series(points(10, 10.1, 1010, 10.2, 10.3))
+    assert values(cleaned) == [10, 10.1, 10.2, 10.3]
+    assert "1 price(s)" in notes[0] and "ignored" in notes[0]
+
+
+def test_a_bad_stretch_of_three_prices_is_dropped():
+    cleaned, notes = normalize_nav_series(points(10, 10.1, 1010, 1011, 1012, 10.2, 10.3))
+    assert values(cleaned) == [10, 10.1, 10.2, 10.3]
+    assert "3 price(s)" in notes[0]
+
+
+def test_a_jump_on_the_very_last_price_is_treated_as_a_unit_change():
+    cleaned, _ = normalize_nav_series(points(10, 10.1, 101))
+    assert values(cleaned) == [100, 101, 101]
+    # If tomorrow's price reverts, the raw data is re-read and the error is dropped instead.
+    cleaned, notes = normalize_nav_series(points(10, 10.1, 101, 10.2))
+    assert values(cleaned) == [10, 10.1, 10.2] and "ignored" in notes[0]
+
+
+def test_a_real_crash_that_is_not_a_power_of_ten_is_left_alone():
+    series = points(100, 101, 40, 41, 42)  # -60%, a credit event for example
+    cleaned, notes = normalize_nav_series(series)
+    assert cleaned is series and notes == []
+
+
+def test_normalizing_twice_changes_nothing_more():
+    once, _ = normalize_nav_series(points(10, 10.1, 1010, 1020))
+    twice, notes = normalize_nav_series(once)
+    assert values(twice) == values(once) and notes == []
+
+
+def test_short_series_are_returned_as_they_are():
+    for series in (points(), points(5)):
+        assert normalize_nav_series(series) == (series, [])
+
+
+def test_metrics_are_sane_after_a_unit_change_and_absurd_before():
+    base = [100 * (1.0002**i) for i in range(500)]
+    raw = [n if i < 250 else n * 100 for i, n in enumerate(base)]
+    start = date(2020, 1, 1)
+    raw_series = [NavPoint(start + timedelta(days=i), n) for i, n in enumerate(raw)]
+    cleaned, _ = normalize_nav_series(raw_series)
+
+    broken = compute_metrics(raw_series)
+    fixed = compute_metrics(cleaned)
+    assert broken.std_dev_annualized_pct > 100  # one +9,900% day wrecks volatility
+    assert fixed.std_dev_annualized_pct < 1  # a steady fund is steady
+    assert fixed.max_drawdown_pct == pytest.approx(0.0, abs=1e-9)

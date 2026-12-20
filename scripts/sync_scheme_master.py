@@ -25,42 +25,26 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import requests
-
 API_APP_ROOT = Path(__file__).resolve().parents[1] / "apps" / "api"
 sys.path.insert(0, str(API_APP_ROOT))
 
 from app.db.base import SessionLocal  # noqa: E402
 from app.services.scheme_master import (  # noqa: E402
     apply_scheme_master,
+    download_navall,
     normalize_category,
     parse_navall,
     split_supported,
 )
 
-AMFI_URLS = [
-    "https://www.amfiindia.com/spages/NAVAll.txt",
-    "https://portal.amfiindia.com/spages/NAVAll.txt",
-]
 
-
-def download_navall() -> str:
-    last_error: Exception | None = None
-    for url in AMFI_URLS:
-        try:
-            response = requests.get(url, timeout=90, headers={"User-Agent": "FundLens/0.1"})
-            response.raise_for_status()
-            # AMFI sends UTF-8 without saying so, and requests would guess Latin-1,
-            # which turns apostrophes into garbage. Decode the bytes ourselves.
-            text = response.content.decode("utf-8", errors="replace")
-            if not text.lstrip().startswith("Scheme Code;"):
-                raise ValueError("response does not look like the AMFI NAV file")
-            print(f"Downloaded {len(text) / 1_000_000:.1f} MB from {url}")
-            return text
-        except Exception as exc:  # noqa: BLE001 — try the next address
-            last_error = exc
-            print(f"  could not use {url}: {exc}")
-    raise SystemExit(f"Could not download the AMFI file: {last_error}")
+def download_text() -> str:
+    try:
+        text = download_navall()
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from None
+    print(f"Downloaded {len(text) / 1_000_000:.1f} MB from AMFI")
+    return text
 
 
 def main() -> None:
@@ -69,7 +53,7 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="parse and report, write nothing")
     args = parser.parse_args()
 
-    text = args.file.read_text(encoding="utf-8") if args.file else download_navall()
+    text = args.file.read_text(encoding="utf-8") if args.file else download_text()
     result = parse_navall(text)
     supported, excluded = split_supported(result)
 

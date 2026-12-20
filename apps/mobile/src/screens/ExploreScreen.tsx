@@ -11,6 +11,7 @@ import {
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import { api, FundSearchResult } from "../api/client";
+import { DataStatusBanner } from "../components/Freshness";
 import { useModeStore } from "../store/modeStore";
 import { colors } from "../theme/colors";
 import type { ExploreStackParamList } from "../navigation/RootNavigator";
@@ -40,6 +41,7 @@ export function ExploreScreen({ navigation }: Props) {
 
   return (
     <View style={styles.container}>
+      <DataStatusBanner />
       <View style={styles.searchRow}>
         <TextInput
           style={styles.input}

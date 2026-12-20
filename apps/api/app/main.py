@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 from app.errors import register_error_handlers
 from app.logging_config import configure_logging
-from app.routers import compare, funds, health
+from app.routers import compare, data, funds, health
 
 configure_logging(settings.log_level)
 logger = structlog.get_logger(__name__)
@@ -43,3 +43,4 @@ register_error_handlers(app)
 app.include_router(health.router)
 app.include_router(funds.router)
 app.include_router(compare.router)
+app.include_router(data.router)

@@ -1,9 +1,11 @@
 """API tests against the small seeded test database (see conftest.py)."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import text
+
+from tests.conftest import TEST_TODAY  # noqa: E402
 
 PERIODS = ["1M", "3M", "6M", "1Y", "3Y", "5Y", "ALL"]
 
@@ -23,7 +25,7 @@ def _returns_by_period(data):
 
 def test_search_by_name(client):
     data = client.get("/funds/search?q=Test").json()
-    assert data["total"] == 6
+    assert data["total"] == 8
     assert {r["scheme_id"] for r in data["results"]} >= {"100001", "100002", "100003"}
 
 
@@ -36,6 +38,93 @@ def test_search_no_results(client):
     resp = client.get("/funds/search?q=xyznonexistent999")
     assert resp.status_code == 200
     assert resp.json()["total"] == 0
+
+
+# ── Data freshness ────────────────────────────────────────────────────────────
+
+
+def test_a_fund_with_recent_prices_says_how_old_they_are(client):
+    data = client.get("/funds/100001/summary?mode=beginner").json()
+    assert data["data_as_of"] == "2025-06-30"
+    assert data["is_stale"] is False
+    assert _advanced(client, "100001")["data_as_of"] == "2025-06-30"
+
+
+def test_a_fund_whose_prices_stopped_is_marked_stale(client):
+    for mode in ("beginner", "advanced"):
+        data = client.get(f"/funds/100005/summary?mode={mode}").json()
+        assert data["data_as_of"] == "2025-05-02"
+        assert data["is_stale"] is True
+
+
+def test_search_results_include_the_price_date(client):
+    results = client.get("/funds/search?q=Lagging").json()["results"]
+    assert results[0]["nav_date"] == "2025-05-02"
+
+
+def test_compare_marks_each_fund_fresh_or_stale(client):
+    schemes = client.get("/compare?scheme_ids=100001,100005&mode=advanced").json()["schemes"]
+    assert [(s["data_as_of"], s["is_stale"]) for s in schemes] == [
+        ("2025-06-30", False),
+        ("2025-05-02", True),
+    ]
+
+
+def test_everything_is_stale_when_today_is_far_past_the_data(client):
+    from app.main import app
+    from app.services.daily_refresh import get_today
+
+    app.dependency_overrides[get_today] = lambda: date(2025, 12, 1)
+    try:
+        assert client.get("/funds/100001/summary?mode=beginner").json()["is_stale"] is True
+    finally:
+        app.dependency_overrides[get_today] = lambda: TEST_TODAY
+
+
+def test_data_status_reports_fresh_data(client):
+    data = client.get("/data/status").json()
+    assert data["status"] == "fresh"
+    assert data["data_as_of"] == "2025-06-30"
+    assert data["stale_funds"] == 1  # the lagging fund
+    assert data["active_funds"] >= 7
+    assert "up to date as of 30 Jun 2025" in data["message"]
+
+
+def test_data_status_reports_stale_data(client):
+    from app.main import app
+    from app.services.daily_refresh import get_today
+
+    app.dependency_overrides[get_today] = lambda: date(2025, 12, 1)
+    try:
+        data = client.get("/data/status").json()
+    finally:
+        app.dependency_overrides[get_today] = lambda: TEST_TODAY
+    assert data["status"] == "stale"
+    assert "may be out of date" in data["message"] and "30 Jun 2025" in data["message"]
+
+
+# ── Unit changes ──────────────────────────────────────────────────────────────
+
+
+def test_a_fund_that_changed_its_unit_size_has_sane_risk_numbers_and_says_so(client):
+    data = _advanced(client, "100006")
+    risk = data["risk_metrics"]
+    # Without the correction this fund would show an absurd volatility from one +9,900% day.
+    assert risk["std_dev_annualized"] < 2
+    assert risk["max_drawdown_pct"] > -5
+    assert len(data["data_notes"]) == 1
+    assert "multiplied by 100" in data["data_notes"][0]
+    assert "15 Mar 2022" in data["data_notes"][0]
+
+
+def test_a_normal_fund_has_no_data_notes(client):
+    assert _advanced(client, "100001")["data_notes"] == []
+    assert client.get("/funds/100001/summary?mode=beginner").json()["data_notes"] == []
+
+
+def test_the_latest_price_of_a_rebased_fund_is_what_amfi_published(client):
+    results = client.get("/funds/search?q=Rebased").json()["results"]
+    assert results[0]["nav"] > 1000  # current units, not rescaled
 
 
 # ── Beginner summary ──────────────────────────────────────────────────────────

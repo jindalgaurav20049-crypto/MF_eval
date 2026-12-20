@@ -31,6 +31,7 @@ class FundSearchResult(BaseModel):
     plan: str  # "Direct" | "Regular"
     option: str  # "Growth" | "IDCW"
     nav: float | None = None
+    nav_date: str | None = None  # YYYY-MM-DD, the date of that NAV
     aum_cr: float | None = None  # AUM in crores
 
 
@@ -85,7 +86,16 @@ class FundHealthScore(BaseModel):
     confidence: str | None = None  # "high" | "medium" | "low"
 
 
-class BeginnerSummary(BaseModel):
+class DataQualityFields(BaseModel):
+    """Every response that shows prices says how old they are and whether they were adjusted
+    (docs/contracts.md sections 12 and 13)."""
+
+    data_as_of: str | None = None  # YYYY-MM-DD, date of the newest price used
+    is_stale: bool = False  # true if that price is old (or missing), so the app must warn
+    data_notes: list[str] = Field(default_factory=list)  # plain-language notes about adjustments
+
+
+class BeginnerSummary(DataQualityFields):
     """Simplified summary for beginner mode — plain language labels."""
 
     scheme_id: str
@@ -101,7 +111,7 @@ class BeginnerSummary(BaseModel):
     sip_note: str | None = None
 
 
-class AdvancedSummary(BaseModel):
+class AdvancedSummary(DataQualityFields):
     """Full metric suite for advanced mode."""
 
     scheme_id: str
@@ -126,7 +136,7 @@ FundSummaryResponse = BeginnerSummary | AdvancedSummary
 
 # ── Compare ───────────────────────────────────────────────────────────────────
 
-class CompareSchemeSlot(BaseModel):
+class CompareSchemeSlot(DataQualityFields):
     scheme_id: str
     scheme_name: str
     category: str
@@ -145,3 +155,14 @@ class CompareResponse(BaseModel):
     mode: AnalysisMode
     schemes: list[CompareSchemeSlot]
     note: str | None = None
+
+
+class DataStatusResponse(BaseModel):
+    status: str  # "fresh" | "stale" | "unknown"
+    data_as_of: str | None = None  # YYYY-MM-DD, newest price we hold for any active fund
+    last_refresh_at: str | None = None  # ISO 8601 UTC, end of the newest successful refresh
+    last_refresh_status: str | None = None  # status of the most recent run
+    active_funds: int = 0
+    funds_with_history: int = 0
+    stale_funds: int = 0
+    message: str = ""  # a sentence that is safe to show to a user

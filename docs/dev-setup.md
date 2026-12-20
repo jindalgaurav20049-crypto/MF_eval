@@ -30,6 +30,8 @@ python scripts/ingest_history.py --limit 30
 
 `sync_scheme_master.py` loads the list of supported funds from AMFI (see `docs/data-sources.md`). `ingest_history.py` loads price history (drop `--limit 30` to load every fund; see `docs/data-sources.md`). `alembic upgrade head` must be run from `apps/api`.
 
+To see how fresh your data is, run `python scripts/daily_refresh.py --status`. To bring prices up to date, run `python scripts/daily_refresh.py` (see `docs/operations.md`).
+
 ## 1. Start infrastructure
 
 ```bash

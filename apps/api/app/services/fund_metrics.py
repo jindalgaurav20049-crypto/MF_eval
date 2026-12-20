@@ -37,14 +37,110 @@ class NavPoint:
     nav: float
 
 
-def load_nav_series(db: Session, scheme_id: int) -> list[NavPoint]:
+# ── Unit changes in price history ─────────────────────────────────────────────
+# Some funds, mostly liquid, overnight and money market funds, change the face value of a unit
+# (a "unit change"). The NAV then jumps by exactly 10, 100 or 1000 times in one day while the
+# money in the fund is untouched. Left alone, one such day looks like a +9,900% return and ruins
+# volatility, drawdown and every full-history metric. Real one-day moves are never that size.
+UNIT_FACTORS = (10.0, 100.0, 1000.0)
+UNIT_TOLERANCE = 0.06  # the day's real market move rides on top of the unit change
+GLITCH_LOOKAHEAD = 3  # a jump that reverts within this many prices was a data error
+
+
+def unit_factor(ratio: float) -> float | None:
+    """10, 100 or 1000 (or 0.1, 0.01, 0.001) if a one-day NAV ratio is close to it, else None."""
+    for factor in UNIT_FACTORS:
+        if abs(ratio / factor - 1) <= UNIT_TOLERANCE:
+            return factor
+        if abs(ratio * factor - 1) <= UNIT_TOLERANCE:
+            return 1 / factor
+    return None
+
+
+def _day(d: date) -> str:
+    return f"{d.day} {d:%b %Y}"
+
+
+def normalize_nav_series(series: list[NavPoint]) -> tuple[list[NavPoint], list[str]]:
+    """Remove unit-change jumps and one-off data errors from a NAV series.
+
+    - A jump of about 10x, 100x or 1000x (up or down) that STAYS is a unit change: every
+      earlier price is rescaled to the new unit, so the series is continuous and returns are real.
+    - A jump of that size that reverts within a few prices is a data error: those prices are dropped.
+    - Every other move is left alone, however large. A real crash (for example a credit event)
+      is not a power of ten, and hiding it would be dishonest.
+
+    Returns the cleaned series and plain-language notes to show to users.
+    """
+    if len(series) < 2:
+        return series, []
+
+    kept = [series[0]]
+    breaks: list[tuple[int, float, date]] = []  # (index of first price on the new scale, factor, date)
+    dropped: list[date] = []
+    i, n = 1, len(series)
+    while i < n:
+        previous = kept[-1].nav
+        point = series[i]
+        factor = unit_factor(point.nav / previous) if previous > 0 else None
+        if factor is None:
+            kept.append(point)
+            i += 1
+            continue
+        span = next(
+            (
+                k
+                for k in range(1, GLITCH_LOOKAHEAD + 1)
+                if i + k < n and 0.5 <= series[i + k].nav / previous <= 2.0
+            ),
+            None,
+        )
+        if span is not None:  # back on the old scale soon after: a data error
+            dropped.extend(p.nav_date for p in series[i : i + span])
+            i += span
+            continue
+        breaks.append((len(kept), factor, point.nav_date))
+        kept.append(point)
+        i += 1
+
+    if not breaks and not dropped:
+        return series, []
+
+    multipliers = [1.0] * len(kept)
+    for index, factor, _ in breaks:
+        for j in range(index):
+            multipliers[j] *= factor
+    cleaned = [NavPoint(p.nav_date, p.nav * m) for p, m in zip(kept, multipliers)]
+
+    notes: list[str] = []
+    for _, factor, when in breaks[:3]:
+        how = f"multiplied by {factor:g}" if factor > 1 else f"divided by {1 / factor:g}"
+        notes.append(
+            f"The fund changed its unit size on {_day(when)}. Earlier prices were {how} "
+            "so that returns and risk are not distorted."
+        )
+    if dropped:
+        notes.append(
+            f"{len(dropped)} price(s) that looked like data errors were ignored "
+            f"(the first on {_day(dropped[0])})."
+        )
+    return cleaned, notes
+
+
+def load_nav_series_with_notes(db: Session, scheme_id: int) -> tuple[list[NavPoint], list[str]]:
+    """The fund's prices, cleaned of unit changes, plus notes about anything that was adjusted."""
     rows = (
         db.query(NAVHistoryDaily.nav_date, NAVHistoryDaily.nav)
         .filter_by(scheme_id=scheme_id)
         .order_by(NAVHistoryDaily.nav_date)
         .all()
     )
-    return [NavPoint(nav_date=row.nav_date, nav=float(row.nav)) for row in rows]
+    raw = [NavPoint(nav_date=row.nav_date, nav=float(row.nav)) for row in rows]
+    return normalize_nav_series(raw)
+
+
+def load_nav_series(db: Session, scheme_id: int) -> list[NavPoint]:
+    return load_nav_series_with_notes(db, scheme_id)[0]
 
 
 def _daily_returns(navs: list[float]) -> list[float]:

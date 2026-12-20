@@ -69,6 +69,12 @@ The dry run prints how many funds are in scope and why the rest were left out. T
 Category labels come from AMFI's category header, written in the same style as the first funds we loaded
 (`Large Cap`, `Debt Short Duration`, `Hybrid - Balanced Advantage`, `Index Fund`).
 
+## Daily refresh
+
+`python scripts/daily_refresh.py` re-reads AMFI's file every day, adds the newest price for each fund, creates new
+funds, switches off funds that disappear, and loads history for a few new ones. Details, scheduling and safety
+rails are in `docs/operations.md`.
+
 ## Category labels
 
 Funds get one clean label however AMFI words it, for example `Large Cap`, `Mid Cap`, `ELSS`, `Sectoral/Thematic`, `Debt Short Duration`, `Hybrid - Balanced Advantage`, `Index Fund`, `FoF Domestic`, `Gold ETF`. Older debt names are mapped to the SEBI names (`Short Term` becomes `Short Duration`, `Floating Interest Rates` becomes `Floater`). Two older debt names have no clear SEBI equivalent and keep their own labels: `Dynamic Term` and `Ultra Short to Short Term`. Index funds are about one fifth of the supported funds, and sectoral/thematic funds about one seventh.
@@ -93,9 +99,9 @@ python scripts/ingest_history.py
 - **Failures are never silent.** Each fund gets a status in `scheme.history_status`: `loaded`, `not_found` (the API has no data), `failed` (errors or timeouts, try `--retry-failed`) or `too_short` (fewer than 2 usable prices). `history_note` holds the reason. A batch that keeps failing is split in halves, down to single funds, so one bad fund costs only itself.
 - **Cleaning:** rows with an unreadable date or a NAV that is not a positive number are dropped and counted, as are duplicate dates and future dates. NAV is stored to 4 decimals. A one-day move bigger than 40% is flagged in `history_note` and in the report, and kept, for a human to review.
 - **Repeating is safe:** dates already stored are skipped, so `--force` only adds new dates.
+- **Unit changes:** a one-day jump of exactly 10x, 100x or 1000x is a change of unit size, not a return. It is flagged when loading and rescaled when read, and the stored data is never changed. See `docs/contracts.md` section 13 and `scripts/check_history_quality.py`.
 
 ## Not done yet
 
-- Daily refresh and a data-freshness flag in the API (Day 8).
 - Marking a fund inactive when it leaves the AMFI list (Day 8, with the daily refresh).
 - Expense ratio and AUM, which AMFI publishes separately.
