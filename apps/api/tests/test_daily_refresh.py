@@ -204,7 +204,7 @@ def test_status_after_a_refresh_is_fresh_then_goes_stale_with_time(db):
     assert fresh.status == "fresh" and fresh.data_as_of == date(2026, 12, 9)
     assert fresh.last_refresh_status == "success"
     assert fresh.last_refresh_at == T1
-    assert fresh.stale_funds == 7  # the seeded 2025 test funds that AMFI's sample does not list
+    assert fresh.stale_funds == 8  # the seeded 2025 test funds that AMFI's sample does not list
 
     stale = get_data_status(db, today=date(2026, 12, 20))
     assert stale.status == "stale"

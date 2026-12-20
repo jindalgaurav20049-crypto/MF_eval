@@ -25,7 +25,7 @@ def _returns_by_period(data):
 
 def test_search_by_name(client):
     data = client.get("/funds/search?q=Test").json()
-    assert data["total"] == 8
+    assert data["total"] == 9
     assert {r["scheme_id"] for r in data["results"]} >= {"100001", "100002", "100003"}
 
 
@@ -125,6 +125,18 @@ def test_a_normal_fund_has_no_data_notes(client):
 def test_the_latest_price_of_a_rebased_fund_is_what_amfi_published(client):
     results = client.get("/funds/search?q=Rebased").json()["results"]
     assert results[0]["nav"] > 1000  # current units, not rescaled
+
+
+# ── Large moves that are kept ─────────────────────────────────────────────────
+
+
+def test_a_lasting_crash_is_kept_in_the_risk_figures_and_explained(client):
+    data = _advanced(client, "100007")
+    assert data["risk_metrics"]["max_drawdown_pct"] < -45  # the halving is included, not hidden
+    assert len(data["data_notes"]) == 1
+    note = data["data_notes"][0]
+    assert "-50% on 15 Mar 2023" in note
+    assert "included in the risk figures" in note
 
 
 # ── Beginner summary ──────────────────────────────────────────────────────────
