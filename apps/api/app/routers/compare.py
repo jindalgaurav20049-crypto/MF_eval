@@ -6,6 +6,7 @@ Compare endpoint — real implementation, reusing app/services/fund_metrics.py
 from __future__ import annotations
 
 import re
+from datetime import date
 
 import structlog
 from fastapi import APIRouter, Depends, Query
@@ -16,6 +17,7 @@ from app.db.models import Scheme
 from app.errors import ApiError
 from app.models.contracts import SCHEME_ID_PATTERN, ErrorCode
 from app.models.schemas import AnalysisMode, CompareResponse, CompareSchemeSlot
+from app.services.daily_refresh import get_today, is_stale
 from app.services.fund_metrics import (
     compute_metrics,
     load_nav_series,
@@ -30,11 +32,12 @@ router = APIRouter(prefix="/compare", tags=["compare"])
 logger = structlog.get_logger(__name__)
 
 
-def _build_slot(db: Session, scheme: Scheme) -> CompareSchemeSlot:
+def _build_slot(db: Session, scheme: Scheme, today: date) -> CompareSchemeSlot:
     series = load_nav_series(db, scheme.id)
     full = compute_metrics(series)
     health_score, _ = simple_health_score(full)
     latest_nav = float(series[-1].nav) if series else None
+    latest_date = series[-1].nav_date if series else None
 
     # A period the fund has not lived through is None, not a shorter period in disguise.
     metrics_1y = period_metrics(series, "1Y")
@@ -57,6 +60,8 @@ def _build_slot(db: Session, scheme: Scheme) -> CompareSchemeSlot:
         sharpe_3y=metrics_3y.sharpe_ratio if metrics_3y else None,
         max_drawdown_pct=full.max_drawdown_pct,  # this one IS meant to be full-history
         fund_health_score=health_score,
+        data_as_of=latest_date.isoformat() if latest_date else None,
+        is_stale=is_stale(latest_date, today),
     )
 
 
@@ -82,6 +87,7 @@ async def compare_funds(
     scheme_ids: str = Query(..., description="Comma-separated scheme IDs (2–5 funds)"),
     mode: AnalysisMode = Query(AnalysisMode.BEGINNER),
     db: Session = Depends(get_db),
+    today: date = Depends(get_today),
 ) -> CompareResponse:
     """Compare up to 5 mutual fund schemes side by side — real DB query."""
     ids = _parse_scheme_ids(scheme_ids)
@@ -96,7 +102,7 @@ async def compare_funds(
             "We could not find one or more of those funds.",
             {"missing": missing},
         )
-    slots = [_build_slot(db, by_code[sid]) for sid in ids]
+    slots = [_build_slot(db, by_code[sid], today) for sid in ids]
 
     note = None
     if mode == AnalysisMode.BEGINNER and len(slots) > 2:

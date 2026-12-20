@@ -131,6 +131,32 @@ We never rank a small cap fund against a debt fund on one scale.
 
 Each category has a standard Tier 1 benchmark. The mapping is in `docs/benchmarks.md`.
 
+## 12. Data freshness
+
+Prices come from AMFI once a day, so every response that shows a price says how old it is.
+
+- `data_as_of` is the date (`YYYY-MM-DD`) of the newest price used. Search results call it `nav_date`.
+- `is_stale` is `true` when that price is more than **5 days** old (a weekend plus two holidays) or there is no price at all. When it is true the app must say so. It never shows old prices as if they were current.
+- `GET /data/status` returns `status` (`fresh`, `stale` or `unknown`), `data_as_of`, `last_refresh_at`, `last_refresh_status`, `active_funds`, `funds_with_history`, `stale_funds` and a `message` that is safe to show to a user.
+- "Today" is the date in India (IST).
+
+How the refresh works and how to schedule it is in `docs/operations.md`.
+
+## 13. Adjusted prices
+
+Price history can contain a **unit change**: a fund changes the face value of a unit, and the NAV jumps by exactly
+10, 100 or 1000 times in one day while the money in the fund is untouched. Left alone, one such day looks like a
++9,900% return and wrecks volatility, drawdown and every full-history metric.
+
+- A jump of about 10x, 100x or 1000x (up or down, within 6%) that **stays** is a unit change. All earlier prices are
+  rescaled to the new unit when the data is read, so returns are real. The stored data is never changed.
+- A jump of that size that **reverts within 3 prices** is a data error, and those prices are ignored.
+- Any other move, however large, is left alone. A real crash is not a power of ten, and hiding it would be dishonest.
+- Whenever something was adjusted, `data_notes` on the summary lists plain-language notes, and the app shows them.
+  It is an empty list for normal funds.
+
+`python scripts/check_history_quality.py` lists the affected funds and any remaining big one-day moves for review.
+
 ## Decisions confirmed by Gaurav (Dec 5, 2026)
 
 1. Knowledge sets the starting mode: confirmed (section 6).

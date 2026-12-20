@@ -10,6 +10,7 @@ import {
 } from "react-native";
 
 import { api, CompareResponse, FundSearchResult } from "../api/client";
+import { formatAsOf } from "../components/Freshness";
 import { useModeStore } from "../store/modeStore";
 import { colors } from "../theme/colors";
 
@@ -154,6 +155,16 @@ export function CompareScreen() {
       {comparison && (
         <View style={styles.resultsTable}>
           {comparison.note && <Text style={styles.compareNote}>{comparison.note}</Text>}
+          {comparison.schemes.some((s) => s.is_stale) && (
+            <Text style={styles.compareNote}>
+              Some prices may be out of date:{" "}
+              {comparison.schemes
+                .filter((s) => s.is_stale)
+                .map((s) => `${s.scheme_name} (as of ${formatAsOf(s.data_as_of)})`)
+                .join(", ")}
+              .
+            </Text>
+          )}
           {comparison.schemes.map((s) => (
             <View key={s.scheme_id} style={styles.compareCard}>
               <Text style={styles.compareFundName}>{s.scheme_name}</Text>

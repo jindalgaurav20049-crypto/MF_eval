@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
+import requests
 from sqlalchemy.orm import Session
 
 from app.db.models import AMC, NAVHistoryDaily, Scheme
@@ -46,6 +47,10 @@ _CATEGORY_HEADER = re.compile(
 # "Institutional Growth" or "Investment Provident Fund and Trust-Growth".
 _GROWTH_OPTION = re.compile(r"^(direct |regular )?growth( option| plan)?$")
 _EXCLUDED_NAME_WORDS = ("segregated", "unclaimed")
+AMFI_URLS = [
+    "https://www.amfiindia.com/spages/NAVAll.txt",
+    "https://portal.amfiindia.com/spages/NAVAll.txt",
+]
 ACTIVE_WITHIN_DAYS = 7  # a scheme whose last NAV is older than this (vs the file) is not active
 
 
@@ -154,6 +159,24 @@ def parse_navall(text: str) -> ParseResult:
     if columns is None:
         raise ValueError("No column header line found. Is this the AMFI NAV file?")
     return result
+
+
+def download_navall(urls: list[str] | None = None, timeout: int = 90) -> str:
+    """Download AMFI's NAV file. Raises RuntimeError if no address gives a usable file."""
+    last_error: Exception | None = None
+    for url in urls or AMFI_URLS:
+        try:
+            response = requests.get(url, timeout=timeout, headers={"User-Agent": "FundLens/0.1"})
+            response.raise_for_status()
+            # AMFI sends UTF-8 without saying so, and requests would guess Latin-1,
+            # which turns apostrophes into garbage. Decode the bytes ourselves.
+            text = response.content.decode("utf-8", errors="replace")
+            if not text.lstrip().startswith("Scheme Code;"):
+                raise ValueError("response does not look like the AMFI NAV file")
+            return text
+        except Exception as exc:  # noqa: BLE001 - try the next address
+            last_error = exc
+    raise RuntimeError(f"Could not download the AMFI file: {last_error}")
 
 
 # ── Which funds we support (docs/contracts.md section 9) ──────────────────────
@@ -366,6 +389,7 @@ def apply_scheme_master(
                 isin=parsed.isin,
                 is_active=True,
                 master_synced_at=synced_at,
+                latest_nav_date=parsed.nav_date,
             )
             db.add(scheme)
             db.flush()
@@ -384,6 +408,10 @@ def apply_scheme_master(
             scheme.isin = parsed.isin or scheme.isin
             scheme.is_active = True
             scheme.master_synced_at = synced_at
+            if parsed.nav_date and (
+                scheme.latest_nav_date is None or parsed.nav_date > scheme.latest_nav_date
+            ):
+                scheme.latest_nav_date = parsed.nav_date
             report.schemes_updated += 1
 
     # Latest NAV for every scheme, skipping dates we already have.

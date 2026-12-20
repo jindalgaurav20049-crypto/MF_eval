@@ -14,6 +14,7 @@ import {
   FundSummary,
   ReturnMetrics,
 } from "../api/client";
+import { FreshnessNote } from "../components/Freshness";
 import { useModeStore } from "../store/modeStore";
 import { colors } from "../theme/colors";
 
@@ -100,6 +101,11 @@ export function FundDetailScreen({ route }: Props) {
   return (
     <ScrollView style={styles.container} contentContainerStyle={{ padding: 16 }}>
       <Text style={styles.fundName}>{schemeName ?? summary.scheme_name}</Text>
+      <FreshnessNote
+        dataAsOf={summary.data_as_of}
+        isStale={summary.is_stale}
+        notes={summary.data_notes}
+      />
 
       <View style={styles.healthCard}>
         <Text style={styles.healthScore}>

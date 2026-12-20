@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import NAVHistoryDaily, Scheme
 from app.services.benchmarks import BENCHMARK_BY_CATEGORY
+from app.services.fund_metrics import unit_factor
 
 LOADED = "loaded"
 NOT_FOUND = "not_found"
@@ -131,7 +132,10 @@ def parse_history(payload: object, today: date | None = None) -> ParsedHistory:
     for (d1, n1), (d2, n2) in zip(result.points, result.points[1:]):
         change = (n2 - n1) / n1
         if abs(change) > ANOMALY_JUMP and len(result.anomalies) < MAX_ANOMALIES_KEPT:
-            result.anomalies.append(f"{d2}: NAV moved {change * 100:+.1f}% in one day ({n1} to {n2})")
+            text = f"{d2}: NAV moved {change * 100:+.1f}% in one day ({n1} to {n2})"
+            if unit_factor(float(n2 / n1)) is not None:
+                text += " (looks like a unit change, rescaled when read)"
+            result.anomalies.append(text)
     return result
 
 
@@ -376,6 +380,9 @@ def ingest_schemes(
                     continue
 
                 inserted = store_history(db, scheme_id, parsed.points)
+                newest = parsed.points[-1][0]
+                if scheme.latest_nav_date is None or newest > scheme.latest_nav_date:
+                    scheme.latest_nav_date = newest
                 rows_in_chunk += inserted
                 report.rows_inserted += inserted
                 report.loaded += 1

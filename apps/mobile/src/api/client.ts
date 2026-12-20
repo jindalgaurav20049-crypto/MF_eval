@@ -18,6 +18,7 @@ export interface FundSearchResult {
   plan: string;
   option: string;
   nav?: number;
+  nav_date?: string | null;
   aum_cr?: number;
 }
 
@@ -41,6 +42,9 @@ export interface FundHealthScore {
 export interface BeginnerSummary {
   scheme_id: string;
   scheme_name: string;
+  data_as_of: string | null;
+  is_stale: boolean;
+  data_notes: string[];
   mode: "beginner";
   fund_health_score: FundHealthScore;
   yearly_growth_rate_3y: number | null;
@@ -85,6 +89,9 @@ export interface RiskMetrics {
 export interface AdvancedSummary {
   scheme_id: string;
   scheme_name: string;
+  data_as_of: string | null;
+  is_stale: boolean;
+  data_notes: string[];
   mode: "advanced";
   fund_health_score: FundHealthScore;
   return_metrics: ReturnMetrics[];
@@ -105,6 +112,9 @@ export type FundSummary = BeginnerSummary | AdvancedSummary;
 export interface CompareSchemeSlot {
   scheme_id: string;
   scheme_name: string;
+  data_as_of: string | null;
+  is_stale: boolean;
+  data_notes: string[];
   category: string;
   expense_ratio_pct: number | null;
   nav: number | null;
@@ -163,8 +173,20 @@ async function fetchJSON<T>(
   return response.json() as Promise<T>;
 }
 
+export interface DataStatusResponse {
+  status: "fresh" | "stale" | "unknown";
+  data_as_of: string | null;
+  last_refresh_at: string | null;
+  last_refresh_status: string | null;
+  active_funds: number;
+  funds_with_history: number;
+  stale_funds: number;
+  message: string;
+}
+
 export const api = {
   health: () => fetchJSON<HealthResponse>("/health"),
+  getDataStatus: () => fetchJSON<DataStatusResponse>("/data/status"),
   searchFunds: (q: string) =>
     fetchJSON<FundSearchResponse>("/funds/search", { q }),
   getFundSummary: (schemeId: string, mode: "beginner" | "advanced") =>
