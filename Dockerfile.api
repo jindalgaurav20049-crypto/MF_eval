@@ -1,0 +1,21 @@
+# FundLens API for production. Build from the REPO ROOT so the analytics engine is included:
+#   docker build -f Dockerfile.api -t fundlens-api .
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY apps/api/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY packages/analytics-engine /packages/analytics-engine
+RUN pip install --no-cache-dir /packages/analytics-engine
+
+COPY apps/api /app
+
+EXPOSE 8000
+
+# Bring the database schema up to date, then start the API. Hosts set PORT.
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -13,6 +13,8 @@ if config.config_file_name is not None:
 # Override sqlalchemy.url from env if present
 db_url = os.environ.get("DATABASE_URL")
 if db_url:
+    if db_url.startswith("postgres://"):  # hosts hand out this form; SQLAlchemy needs postgresql://
+        db_url = "postgresql://" + db_url[len("postgres://") :]
     config.set_main_option("sqlalchemy.url", db_url)
 
 import app.db.models  # noqa: E402, F401 — import models so metadata is populated
