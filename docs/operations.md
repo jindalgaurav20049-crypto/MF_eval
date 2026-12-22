@@ -48,9 +48,9 @@ night and again in the morning. The second run catches funds that published late
 30 6 * * * cd ~/MF_eval_dec/MF_eval && apps/api/.venv/bin/python scripts/daily_refresh.py >> ~/fundlens_refresh.log 2>&1
 ```
 
-A laptop only runs this while it is awake and Docker is running, so treat it as a stopgap. After deployment
-(Day 9) use the hosting platform's scheduler or a scheduled GitHub Action to run the same command against the
-production database.
+A laptop only runs this while it is awake and Docker is running, so treat it as a stopgap. In production the
+scheduled GitHub Action `.github/workflows/daily-refresh.yml` runs the same command against the production
+database twice a day. See `docs/deployment.md`.
 
 ## Safety rails
 

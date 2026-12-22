@@ -19,6 +19,8 @@ logger = structlog.get_logger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     logger.info("fundlens_api_starting", environment=settings.app_env)
+    if settings.app_env == "production" and "*" in settings.cors_origin_list:
+        logger.warning("cors_open_to_any_website", hint="set CORS_ORIGINS to your web app address")
     yield
     logger.info("fundlens_api_shutdown")
 
@@ -30,11 +32,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# The API has no logins or cookies, so credentials are never needed. Browsers also refuse
+# credentials together with "*", so leaving them off keeps both settings valid.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # tighten in production
-    allow_credentials=True,
-    allow_methods=["*"],
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=False,
+    allow_methods=["GET"],
     allow_headers=["*"],
 )
 

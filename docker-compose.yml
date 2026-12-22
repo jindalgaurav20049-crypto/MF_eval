@@ -31,8 +31,8 @@ services:
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: Dockerfile.api
     container_name: fundlens_api
     env_file:
       - ./apps/api/.env

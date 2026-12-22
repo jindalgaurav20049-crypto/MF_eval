@@ -1,0 +1,38 @@
+name: Daily refresh
+
+# Keeps prices current in the production database. See docs/operations.md and docs/deployment.md.
+# Needs the repository secret DATABASE_URL (Settings > Secrets and variables > Actions).
+on:
+  schedule:
+    - cron: "30 17 * * *" # 23:00 India time, after AMFI publishes the day's NAVs
+    - cron: "30 0 * * *" # 06:00 India time, catches funds that published late
+  workflow_dispatch: # lets you run it by hand from the Actions tab
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: apps/api/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r apps/api/requirements.txt
+          pip install ./packages/analytics-engine
+
+      - name: Run the refresh
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "The DATABASE_URL secret is not set. See docs/deployment.md."
+            exit 1
+          fi
+          python scripts/daily_refresh.py
